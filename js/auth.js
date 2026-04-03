@@ -73,8 +73,9 @@ const AuthService = {
       'auth/invalid-email':     'Invalid email address.',
       'auth/user-disabled':     'Account is disabled.',
       'auth/too-many-requests': 'Too many attempts. Try later.',
-      'auth/invalid-credential':'Invalid email or password.'
+      'auth/invalid-credential':'Invalid email or password.',
+      'auth/invalid-login-credentials': 'Invalid email or password.'
     };
-    return m[code] || 'An error occurred. Try again.';
+    return m[code] || `Error: ${code}`;
   }
 };

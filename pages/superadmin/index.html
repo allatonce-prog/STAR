@@ -12,6 +12,16 @@
     .section-page { display:none; }
     .section-page.active { display:block; }
     .price-cell { display:flex; align-items:center; gap:8px; }
+    .dispatch-split { display:grid; grid-template-columns:1fr 1fr; gap:20px; height:60vh; min-height:500px; }
+    .dispatch-panel { display:flex; flex-direction:column; background:var(--bg-600); border-radius:var(--radius); border:1px solid var(--border); overflow:hidden; }
+    .dispatch-panel-header { padding:14px; background:var(--bg-500); border-bottom:1px solid var(--border); font-size:.82rem; font-weight:700; color:var(--text-2); display:flex; justify-content:space-between; align-items:center; }
+    .dispatch-list { flex:1; overflow-y:auto; padding:8px; }
+    .dispatch-item { display:flex; align-items:center; gap:12px; padding:10px; border-radius:var(--radius-s); transition:var(--trans); margin-bottom:4px; border:1px solid transparent; }
+    .dispatch-item:hover { background:var(--bg-700); }
+    .dispatch-item.selected { border-color:var(--primary); background:rgba(245,158,11,.05); }
+    .dispatch-item-info { flex:1; min-width:0; }
+    .dispatch-qty-input { width:80px; background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius-s); padding:6px 10px; color:var(--text-1); font-weight:700; text-align:right; outline:none; }
+    .dispatch-qty-input:focus { border-color:var(--primary); }
     .price-input-inline { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius-s); padding:4px 10px; color:var(--text-1); font-size:.875rem; width:100px; outline:none; }
     .price-input-inline:focus { border-color:var(--primary); }
     .branch-card { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius-m); padding:20px; transition:var(--trans-slow); cursor:pointer; }
@@ -62,6 +72,22 @@
     .profit-label { font-size:.75rem; color:var(--text-2); white-space:nowrap; }
     .profit-value { font-size:.88rem; font-weight:700; color:var(--success); white-space:nowrap; }
     .pricing-arrow { display:flex; align-items:center; justify-content:center; color:var(--text-3); font-size:.8rem; padding-top:22px; }
+    
+    /* Action Menu (3 dots) */
+    .card-actions { position:absolute; top:12px; right:12px; z-index:10; }
+    .btn-action { width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--bg-600); border:1px solid var(--border); color:var(--text-2); cursor:pointer; transition:var(--trans); padding:0; }
+    .btn-action:hover { background:var(--bg-500); color:var(--primary); border-color:var(--primary); }
+    .dropdown-menu { position:absolute; top:100%; right:0; margin-top:6px; background:var(--bg-500); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow-l); min-width:160px; display:none; overflow:hidden; z-index:100; }
+    .dropdown-menu.show { display:block; animation:fadeSlideUp .2s ease; }
+    .dropdown-item { padding:10px 14px; display:flex; align-items:center; gap:10px; font-size:.82rem; color:var(--text-2); cursor:pointer; transition:var(--trans); width:100%; text-align:left; background:none; border:none; }
+    .dropdown-item:hover { background:var(--bg-700); color:var(--primary); }
+    .dropdown-item i { font-size:1.1rem; color:var(--text-3); }
+    .dropdown-item:hover i { color:var(--primary); }
+    
+    @keyframes fadeSlideUp {
+      from { opacity:0; transform:translateY(10px); }
+      to { opacity:1; transform:translateY(0); }
+    }
   </style>
 </head>
 <body>
@@ -76,8 +102,9 @@
     <div class="sidebar-nav">
       <span class="nav-section">Overview</span>
       <div class="nav-item active" id="nav-dashboard" onclick="showSection('dashboard')"><i class="ri-dashboard-line"></i> Dashboard</div>
-      <div class="nav-item" id="nav-reports" onclick="showSection('reports')"><i class="ri-bar-chart-box-line"></i> Reports</div>
+      <div class="nav-item" id="nav-reports" onclick="showSection('reports')"><i class="ri-history-line"></i> Sales History</div>
       <div class="nav-item" id="nav-bodega" onclick="showSection('bodega')"><i class="ri-government-line"></i> Bodega (Central)</div>
+      <div class="nav-item" id="nav-stock-history" onclick="showSection('stock-history')"><i class="ri-history-line"></i> Stock History</div>
       <span class="nav-section">Management</span>
       <div class="nav-item" id="nav-products" onclick="showSection('products')"><i class="ri-price-tag-3-line"></i> Products & Prices</div>
       <div class="nav-item" id="nav-branches" onclick="showSection('branches')"><i class="ri-store-2-line"></i> Branches</div>
@@ -142,15 +169,15 @@
             <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
               <div class="form-group" style="margin:0;flex:1;min-width:150px;">
                 <label class="form-label">Branch</label>
-                <select class="form-control" id="rpt-branch"><option value="">All Branches</option></select>
+                <select class="form-control" id="rpt-branch" onchange="generateReport()"><option value="">All Branches</option></select>
               </div>
               <div class="form-group" style="margin:0;flex:1;min-width:130px;">
                 <label class="form-label">From Date</label>
-                <input type="date" class="form-control" id="rpt-from"/>
+                <input type="date" class="form-control" id="rpt-from" onchange="generateReport()"/>
               </div>
               <div class="form-group" style="margin:0;flex:1;min-width:130px;">
                 <label class="form-label">To Date</label>
-                <input type="date" class="form-control" id="rpt-to"/>
+                <input type="date" class="form-control" id="rpt-to" onchange="generateReport()"/>
               </div>
               <button class="btn btn-primary" onclick="generateReport()"><i class="ri-bar-chart-line"></i> Generate</button>
             </div>
@@ -172,6 +199,7 @@
           <div><h2 class="page-title" style="font-size:1.1rem;">Central Bodega Inventory</h2><p class="page-subtitle">Manage total stock across all branches.</p></div>
           <div style="display:flex;gap:10px;">
             <button class="btn btn-primary btn-sm" onclick="openStockInModal()"><i class="ri-download-line"></i> Stock-In (Receive)</button>
+            <button class="btn btn-accent btn-sm" onclick="openBulkDispatchModal()"><i class="ri-truck-line"></i> Disbursement (Bulk Ship)</button>
           </div>
         </div>
         <div class="card">
@@ -213,23 +241,62 @@
             </div>
           </div>
           <div class="table-wrap"><table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th><th style="text-align:right;">Actions</th></tr></thead>
             <tbody id="users-table-body"></tbody>
           </table></div>
         </div>
       </div>
 
       <!-- CATEGORIES -->
+      <!-- CATEGORIES -->
       <div class="section-page" id="section-categories">
-        <div class="card">
-          <div class="card-header"><h3 class="card-title">Product Categories</h3></div>
-          <div class="card-body" style="max-width:500px;">
-            <div style="display:flex;gap:10px;margin-bottom:20px;">
-              <input type="text" id="new-category-name" class="form-control" placeholder="Category name…"/>
-              <button class="btn btn-primary" onclick="addCategory()"><i class="ri-add-line"></i> Add</button>
+        <div class="page-header" style="margin-bottom:12px;">
+          <div><h2 class="page-title" style="font-size:1.1rem;">Product Categories</h2><p class="page-subtitle">Group your products for better management and reporting.</p></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <div class="search-box" style="padding:6px 12px;background:var(--bg-700);">
+              <i class="ri-search-line" style="font-size:.9rem;"></i>
+              <input type="text" id="cat-search" placeholder="Search categories..." style="width:200px;font-size:.82rem;" oninput="renderCategories()"/>
             </div>
-            <div id="categories-list"></div>
+            <div style="display:flex;gap:10px;">
+              <input type="text" id="new-category-name" class="form-control" style="width:180px;height:36px;font-size:.85rem;" placeholder="New category name…"/>
+              <button class="btn btn-primary btn-sm" onclick="addCategory()"><i class="ri-add-line"></i> Add Category</button>
+            </div>
           </div>
+        </div>
+        
+        <div class="card">
+          <div class="table-wrap"><table>
+            <thead><tr><th>Category Name</th><th>Total Products</th><th style="text-align:right;">Actions</th></tr></thead>
+            <tbody id="categories-table-body"></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- STOCK HISTORY (GLOBAL) -->
+      <div class="section-page" id="section-stock-history">
+        <div class="page-header" style="margin-bottom:12px;">
+          <div><h2 class="page-title" style="font-size:1.1rem;">Global Stock History</h2><p class="page-subtitle">View all inventory movements (IN/OUT/TRANSFER) across all branches.</p></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+             <div class="search-box" style="padding:6px 12px;background:var(--bg-700);">
+              <i class="ri-search-line" style="font-size:.9rem;"></i>
+              <input type="text" id="sh-search" placeholder="Search product..." style="width:180px;font-size:.82rem;" oninput="renderGlobalHistory()"/>
+            </div>
+            <select class="form-control" id="sh-branch-filter" style="width:180px;font-size:.82rem;padding:6px 12px;" onchange="renderGlobalHistory()">
+              <option value="">All Branches</option>
+              <option value="BODEGA">Main Bodega</option>
+            </select>
+            <select class="form-control" id="sh-type-filter" style="width:150px;font-size:.82rem;padding:6px 12px;" onchange="renderGlobalHistory()">
+              <option value="">All Types</option>
+              <option value="STOCK IN">Stock In</option>
+              <option value="STOCK OUT">Stock Out</option>
+            </select>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap"><table>
+            <thead><tr><th>Reference</th><th>Date/Time</th><th>Type</th><th>Product</th><th>Qty</th><th>Branch</th><th>Reason/From-To</th><th>By</th></tr></thead>
+            <tbody id="sh-table-body"><tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Loading history...</td></tr></tbody>
+          </table></div>
         </div>
       </div>
 
@@ -433,6 +500,157 @@
       <div class="form-group"><label class="form-label">Quantity to Transfer *</label><input type="number" id="tr-qty" class="form-control" placeholder="0"/></div>
     </div>
     <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('transfer-modal')">Cancel</button><button class="btn btn-primary" onclick="submitTransfer()"><i class="ri-truck-line"></i> Dispatch Stock</button></div>
+  </div>
+</div>
+
+<!-- BRANCH INVENTORY MODAL -->
+<div class="modal-overlay" id="branch-inventory-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="binv-title">Branch Inventory</h3>
+        <p style="font-size:.78rem;color:var(--text-3);margin-top:2px;" id="binv-subtitle">Stock levels for this branch.</p>
+      </div>
+      <button class="modal-close" onclick="closeModal('branch-inventory-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body" style="padding:0;">
+      <div class="table-wrap" style="border:none;border-radius:0;max-height:60vh;">
+        <table>
+          <thead>
+            <tr><th>SKU</th><th>Product Name</th><th>Stock Level</th><th>Unit</th><th style="text-align:right;">Last Updated</th></tr>
+          </thead>
+          <tbody id="binv-table-body">
+            <tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Loading inventory...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeModal('branch-inventory-modal')">Close View</button>
+    </div>
+  </div>
+</div>
+
+<!-- BODEGA BULK DISPATCH MODAL -->
+<div class="modal-overlay" id="bulk-dispatch-modal">
+  <div class="modal modal-xl">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title">Bulk Disbursement (Ship to Branch)</h3>
+        <p style="font-size:.78rem;color:var(--text-3);margin-top:2px;">Select products from the left and specify quantities on the right.</p>
+      </div>
+      <button class="modal-close" onclick="closeModal('bulk-dispatch-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body" style="padding-bottom:10px;">
+      <div class="dispatch-split">
+        <!-- Left: Product Selection -->
+        <div class="dispatch-panel">
+          <div class="dispatch-panel-header">
+            <span>SELECT PRODUCTS</span>
+            <div style="position:relative;width:180px;">
+              <i class="ri-search-line" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3);font-size:.8rem;"></i>
+              <input type="text" id="dispatch-search" placeholder="Search..." oninput="renderDispatchCatalog()" 
+                style="width:100%;background:var(--bg-700);border:1px solid var(--border);border-radius:4px;padding:5px 10px 5px 30px;color:var(--text-1);font-size:.75rem;outline:none;"/>
+            </div>
+          </div>
+          <div class="dispatch-list" id="dispatch-catalog"></div>
+        </div>
+        
+        <!-- Right: Dispatch Manifest -->
+        <div class="dispatch-panel">
+          <div class="dispatch-panel-header">
+            <span>DISPATCH MANIFEST</span>
+            <span class="badge badge-primary" id="dispatch-count">0 items</span>
+          </div>
+          <div class="dispatch-list" id="dispatch-manifest">
+            <div class="empty-state" style="padding-top:100px;"><i class="ri-shopping-basket-line"></i><p>Check products on the left to add</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between;background:var(--bg-700);border-radius:0 0 var(--radius-l) var(--radius-l);">
+      <div style="display:flex;align-items:center;gap:15px;">
+        <span style="font-size:.82rem;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.05em;">Destination Branch:</span>
+        <select class="form-control" id="dispatch-target-branch" style="width:250px;font-weight:600;"></select>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-ghost" onclick="closeModal('bulk-dispatch-modal')">Discard</button>
+        <button class="btn btn-primary" onclick="submitBulkDispatch()"><i class="ri-truck-line"></i> Process Disbursement</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CATEGORY PRODUCTS MODAL -->
+<div class="modal-overlay" id="category-products-modal">
+  <div class="modal" style="max-width:650px;">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="cat-view-title">Category Products</h3>
+        <p style="font-size:.78rem;color:var(--text-3);" id="cat-view-subtitle">Products assigned to this category</p>
+      </div>
+      <button class="modal-close" onclick="closeModal('category-products-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="search-box" style="margin-bottom:16px;width:100%;">
+        <i class="ri-search-line"></i>
+        <input type="text" id="cat-prod-search" placeholder="Search products in this category..." oninput="renderCategoryProductList()"/>
+      </div>
+      <div class="table-wrap" style="max-height:400px;overflow-y:auto;">
+        <table>
+          <thead><tr><th>SKU</th><th>Product Name</th><th>Base Price</th><th>Unit</th></tr></thead>
+          <tbody id="cat-products-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeModal('category-products-modal')">Close View</button>
+    </div>
+  </div>
+</div>
+
+<!-- Transaction Details Modal -->
+<div class="modal-overlay" id="txn-modal">
+  <div class="modal" style="max-width:500px;">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="txn-title">Transaction Details</h3>
+        <p style="font-size:.78rem;color:var(--text-3);" id="txn-subtitle"></p>
+      </div>
+      <button class="modal-close" onclick="closeModal('txn-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body" style="padding:0;">
+      <div id="txn-items-list" style="max-height:300px;overflow-y:auto;padding:16px;"></div>
+      <div style="border-top:1px solid var(--border);padding:16px;background:rgba(255,255,255,.02);">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Subtotal:</span>
+          <span id="txn-subtotal">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Discount:</span>
+          <span id="txn-discount" style="color:var(--danger);">-₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:1.1rem;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);">
+          <span>Total Amount:</span>
+          <span id="txn-total" style="color:var(--primary);">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Amount Paid:</span>
+          <span id="txn-paid">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:4px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Change:</span>
+          <span id="txn-change">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:.8rem;color:var(--text-3);">
+          <span>Payment:</span>
+          <span id="txn-payment" class="badge badge-ghost">—</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary btn-full" onclick="closeModal('txn-modal')">Done</button>
+    </div>
   </div>
 </div>
 

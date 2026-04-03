@@ -74,6 +74,29 @@ const Utils = {
     });
   },
 
+  prompt(msg, title='Input Required', val='') {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.className = 'confirm-overlay';
+      wrap.innerHTML = `
+        <div class="confirm-box">
+          <h3 style="margin-bottom:8px;">${title}</h3><p style="font-size:.85rem;color:var(--text-3);">${msg}</p>
+          <input type="text" id="pn-val" class="form-control" value="${val}" style="margin:20px 0;width:100%;background:var(--bg-600);border-color:var(--border);"/>
+          <div class="confirm-btns">
+            <button class="btn btn-ghost" id="pn-no">Cancel</button>
+            <button class="btn btn-primary" id="pn-yes">Submit</button>
+          </div>
+        </div>`;
+      document.body.appendChild(wrap);
+      const input = wrap.querySelector('#pn-val');
+      input.focus();
+      input.select();
+      wrap.querySelector('#pn-no').onclick  = () => { wrap.remove(); resolve(null); };
+      wrap.querySelector('#pn-yes').onclick = () => { const v = input.value; wrap.remove(); resolve(v); };
+      input.onkeyup = (e) => { if (e.key==='Enter') wrap.querySelector('#pn-yes').click(); };
+    });
+  },
+
   // ---- Init sidebar user widget ----
   initSidebarUser(data) {
     const name = document.getElementById('user-name');

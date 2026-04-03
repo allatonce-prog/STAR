@@ -15,8 +15,19 @@ async function init() {
   // Get branch info
   const branchDoc = await db.collection(APP.col.branches).doc(userData.branchId).get();
   branchData = branchDoc.exists ? { id: branchDoc.id, ...branchDoc.data() } : null;
+  
+  if (!branchData || branchData.isActive === false) {
+    alert("This branch has been deactivated or deleted.");
+    AuthService.logout();
+    return;
+  }
+  
+  if (branchData.isPaused) {
+    document.getElementById('paused-screen').classList.add('show');
+    return; // Block initialization
+  }
+  
   document.getElementById('branch-name').textContent = branchData ? branchData.name : 'Unknown Branch';
-
   await loadInventoryAndProducts();
 }
 
@@ -208,6 +219,15 @@ function calcChange() {
 
 async function confirmPayment() {
   const { subtotal, discount, total } = getTotal();
+  
+  // Final safety check
+  const branchDoc = await db.collection(APP.col.branches).doc(userData.branchId).get();
+  if (branchDoc.exists && branchDoc.data().isPaused) {
+    Utils.toast('Transaction blocked: This branch is currently paused.', 'error');
+    document.getElementById('paused-screen').classList.add('show');
+    return;
+  }
+
   if (selectedPayMethod === 'Cash') {
     const tendered = parseFloat(document.getElementById('cash-tendered').value) || 0;
     if (tendered < total) { Utils.toast('Insufficient cash amount', 'error'); return; }
@@ -229,6 +249,7 @@ async function confirmPayment() {
     await DB.addTransaction({
       refNo, branchId: userData.branchId, branchName: branchData?.name||'',
       cashierId: userData.id, cashierName: userData.name,
+      superAdminId: userData.superAdminId,
       items, subtotal, discount, total,
       paymentMethod: selectedPayMethod, cashTendered: tendered,
       change: Math.max(0, tendered - total)

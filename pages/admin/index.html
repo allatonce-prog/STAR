@@ -23,9 +23,31 @@
     .movement-type { font-weight:700; display:inline-flex; align-items:center; gap:5px; }
     .movement-type.IN  { color:var(--success); }
     .movement-type.OUT { color:var(--danger); }
+
+    /* Paused Overlay */
+    .paused-overlay { 
+      position:fixed; inset:0; background:rgba(10,15,30,.92); z-index:9999; 
+      display:none; flex-direction:column; align-items:center; justify-content:center; 
+      text-align:center; padding:30px; backdrop-filter:blur(8px);
+    }
+    .paused-overlay.show { display:flex; }
+    .paused-icon { font-size:4rem; color:var(--danger); margin-bottom:20px; animation:bounce 2s infinite; }
+    @keyframes bounce { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-10px); } }
   </style>
 </head>
 <body>
+<body>
+
+<!-- Branch Paused Screen -->
+<div class="paused-overlay" id="paused-screen">
+  <div class="paused-icon"><i class="ri-pause-circle-line"></i></div>
+  <h1 style="font-size:1.8rem;font-weight:900;margin-bottom:10px;color:var(--text-1);">BRANCH PAUSED</h1>
+  <p style="color:var(--text-3);max-width:300px;line-height:1.6;">Your branch has been temporarily paused by the Super Admin. You cannot manage inventory at this time.</p>
+  <button class="btn btn-ghost" onclick="AuthService.logout()" style="margin-top:40px;">
+    <i class="ri-logout-box-line"></i> Sign Out
+  </button>
+</div>
+
 <div class="app-layout">
 
   <!-- Sidebar -->
@@ -39,8 +61,9 @@
       <div class="nav-item active" id="nav-stock" onclick="showTab('stock')"><i class="ri-stack-line"></i> Current Stock</div>
       <div class="nav-item" id="nav-stockin"  onclick="showTab('stockin')"><i class="ri-arrow-down-circle-line"></i> Stock In</div>
       <div class="nav-item" id="nav-stockout" onclick="showTab('stockout')"><i class="ri-arrow-up-circle-line"></i> Stock Out</div>
-      <div class="nav-item" id="nav-bodega"   onclick="showTab('bodega')"><i class="ri-government-line"></i> Bodega Availability</div>
       <div class="nav-item" id="nav-history"  onclick="showTab('history')"><i class="ri-history-line"></i> Movement History</div>
+      <span class="nav-section">Reports</span>
+      <div class="nav-item" id="nav-sales" onclick="showTab('sales')"><i class="ri-money-dollar-circle-line"></i> Sales History</div>
     </div>
     <div class="sidebar-footer">
       <div class="sidebar-user">
@@ -59,7 +82,9 @@
         <span class="badge badge-info" id="branch-badge">—</span>
       </div>
       <div class="topbar-right">
-        <div class="search-box"><i class="ri-search-line"></i><input type="text" id="main-search" placeholder="Search…" style="width:200px;" oninput="handleSearch(this.value)"/></div>
+        <button class="btn btn-ghost btn-sm" onclick="openGetProductsModal()" style="color:var(--primary);border-color:var(--primary);">
+          <i class="ri-download-line"></i> Get Products
+        </button>
         <button class="btn btn-primary btn-sm" id="topbar-action-btn" onclick="openStockInModal()"><i class="ri-add-line"></i> Stock In</button>
       </div>
     </div>
@@ -75,8 +100,13 @@
           <div class="stat-card s-primary"><div class="stat-icon s-primary"><i class="ri-close-circle-line"></i></div><div class="stat-value" id="stat-out-stock">—</div><div class="stat-label">Out of Stock</div></div>
         </div>
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Inventory List</h3>
-            <div style="display:flex;gap:8px;">
+          <div class="card-header">
+            <h3 class="card-title">Inventory List</h3>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <div class="search-box" style="padding:6px 12px;background:var(--bg-700);">
+                <i class="ri-search-line" style="font-size:.9rem;"></i>
+                <input type="text" id="main-search" placeholder="Search products..." style="width:180px;font-size:.82rem;" oninput="handleSearch(this.value)"/>
+              </div>
               <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="category-filter" onchange="applyFilters()"><option value="">All Categories</option></select>
               <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="level-filter" onchange="applyFilters()">
                 <option value="">All Levels</option><option value="out">Out of Stock</option><option value="low">Low Stock</option><option value="ok">In Stock</option>
@@ -165,25 +195,23 @@
         </div>
       </div>
  
-      <!-- Tab: Bodega Availability -->
-      <div class="tab-content" id="tab-bodega">
-        <div class="page-header" style="margin-bottom:12px;">
-          <div><h2 style="font-size:1.1rem;color:var(--text-1);font-weight:700;">Central Bodega Stocks</h2><p style="font-size:.78rem;color:var(--text-3);margin-top:2px;">View what items are available in the main warehouse for restock.</p></div>
-        </div>
-        <div class="card">
-          <div class="table-wrap"><table>
-            <thead><tr><th>SKU</th><th>Product Name</th><th>Bodega Qty</th><th>Category</th><th>Unit</th></tr></thead>
-            <tbody id="bodega-table-body"><tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Checking Bodega inventory…</td></tr></tbody>
-          </table></div>
-        </div>
-      </div>
-
-      <!-- Tab: Movement History -->
+      <!-- History Tab -->
       <div class="tab-content" id="tab-history">
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Stock Movement History</h3>
-            <div style="display:flex;gap:8px;">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="mv-period-filter" onchange="toggleMvDateInputs(this.value)">
+                <option value="today">Today</option>
+                <option value="recent">Recent (Last 3 Days)</option>
+                <option value="7days" selected>Last 7 Days</option>
+                <option value="custom">Custom Date...</option>
+              </select>
+              <div id="mv-custom-dates" style="display:none;gap:4px;align-items:center;">
+                <input type="date" id="mv-start" class="form-control" style="width:auto;padding:5px 8px;font-size:.75rem;" onchange="loadMvHistory()"/>
+                <span style="color:var(--text-3);font-size:.7rem;">to</span>
+                <input type="date" id="mv-end" class="form-control" style="width:auto;padding:5px 8px;font-size:.75rem;" onchange="loadMvHistory()"/>
+              </div>
               <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="mv-type-filter" onchange="renderHistory()">
                 <option value="">All Types</option><option value="IN">Stock In</option><option value="OUT">Stock Out</option>
               </select>
@@ -196,18 +224,132 @@
         </div>
       </div>
 
-    </div><!-- /page-content -->
-  </div><!-- /main-content -->
-</div><!-- /app-layout -->
+      <!-- Sales History Tab -->
+      <div class="tab-content" id="tab-sales">
+        <div class="stats-grid" style="margin-bottom:20px;">
+          <div class="stat-card s-success">
+            <div class="stat-icon s-success"><i class="ri-money-dollar-circle-line"></i></div>
+            <div class="stat-value" id="stat-sales-total">₱0.00</div>
+            <div class="stat-label">Total Volume (All Time)</div>
+          </div>
+          <div class="stat-card s-accent">
+            <div class="stat-icon s-accent"><i class="ri-shopping-basket-line"></i></div>
+            <div class="stat-value" id="stat-sales-count">0</div>
+            <div class="stat-label">Total Transactions</div>
+          </div>
+          <div class="stat-card s-primary">
+            <div class="stat-icon s-primary"><i class="ri-user-star-line"></i></div>
+            <div class="stat-value" id="stat-sales-avg">₱0.00</div>
+            <div class="stat-label">Avg. Transaction Value</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Transaction List</h3>
+            <div style="display:flex;gap:10px;">
+              <input type="date" id="sales-date-start" class="form-control" style="width:auto;font-size:.8rem;padding:6px 12px;" onchange="loadSales()"/>
+              <input type="date" id="sales-date-end" class="form-control" style="width:auto;font-size:.8rem;padding:6px 12px;" onchange="loadSales()"/>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Reference</th><th>Date/Time</th><th>Cashier</th><th>Payment</th><th>Items</th><th>Total</th><th>Actions</th></tr></thead>
+            <tbody id="sales-table-body"><tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">Loading sales...</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
+
+<!-- Get Products Modal -->
+<div class="modal-overlay" id="gp-modal">
+  <div class="modal" style="max-width:650px;">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title">Get Products</h3>
+        <p style="font-size:.78rem;color:var(--text-3);">Select products from Super Admin to carry in this branch</p>
+      </div>
+      <button class="modal-close" onclick="closeModal('gp-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="search-box" style="margin-bottom:16px;width:100%;">
+        <i class="ri-search-line"></i>
+        <input type="text" id="gp-search" placeholder="Search product name or SKU..." oninput="renderGetProductsList(this.value)"/>
+      </div>
+      <div style="max-height:400px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius);">
+        <table style="width:100%;border-collapse:collapse;">
+          <thead style="position:sticky;top:0;background:var(--bg-700);z-index:2;">
+            <tr style="text-align:left;border-bottom:1px solid var(--border);">
+              <th style="padding:12px;width:40px;">
+                <input type="checkbox" id="gp-select-all" onclick="toggleSelectAllItems(this.checked)" style="transform:scale(1.2);cursor:pointer;"/>
+              </th>
+              <th style="padding:12px;">Product</th>
+              <th style="padding:12px;">Category</th>
+            </tr>
+          </thead>
+          <tbody id="gp-list-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('gp-modal')">Cancel</button>
+      <button class="btn btn-primary" id="btn-add-selected" onclick="pickSelectedProducts()" disabled>
+        <i class="ri-add-line"></i> Add Selected Products
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Transaction Details Modal -->
+<div class="modal-overlay" id="txn-modal">
+  <div class="modal" style="max-width:500px;">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="txn-title">Transaction Details</h3>
+        <p style="font-size:.78rem;color:var(--text-3);" id="txn-subtitle"></p>
+      </div>
+      <button class="modal-close" onclick="closeModal('txn-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body" style="padding:0;">
+      <div id="txn-items-list" style="max-height:300px;overflow-y:auto;padding:16px;"></div>
+      <div style="border-top:1px solid var(--border);padding:16px;background:rgba(255,255,255,.02);">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Subtotal:</span>
+          <span id="txn-subtotal">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Discount:</span>
+          <span id="txn-discount" style="color:var(--danger);">-₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:1.1rem;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);">
+          <span>Total Amount:</span>
+          <span id="txn-total" style="color:var(--primary);">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Amount Paid:</span>
+          <span id="txn-paid">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:4px;font-size:.85rem;">
+          <span style="color:var(--text-3);">Change:</span>
+          <span id="txn-change">₱0.00</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:.8rem;color:var(--text-3);">
+          <span>Payment:</span>
+          <span id="txn-payment" class="badge badge-ghost">—</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary btn-full" onclick="closeModal('txn-modal')">Done</button>
+    </div>
+  </div>
+</div>
 
 <!-- Firebase -->
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
-<script src="../../js/config.js?v=1775191543786"></script>
-<script src="../../js/auth.js?v=1775191543786"></script>
-<script src="../../js/db.js?v=1775191543786"></script>
-<script src="../../js/utils.js?v=1775191543786"></script>
-<script src="admin.js?v=1775191543786"></script>
+<script src="../../js/config.js?v=2"></script>
+<script src="../../js/auth.js?v=2"></script>
+<script src="../../js/db.js?v=2"></script>
+<script src="../../js/utils.js?v=2"></script>
+<script src="admin.js?v=2"></script>
 </body>
 </html>

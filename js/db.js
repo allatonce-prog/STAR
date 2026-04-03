@@ -33,6 +33,9 @@ const DB = {
     return db.collection(APP.col.categories).add({...data,
       createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   },
+  async deleteCategory(id) {
+    return db.collection(APP.col.categories).doc(id).delete();
+  },
 
   // ---- INVENTORY ----
   async getInventory(branchId) {
@@ -63,9 +66,26 @@ const DB = {
     return db.collection(APP.col.stockMovements).add({...data,
       createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   },
-  async getMovements(branchId, limit=100) {
+  async getMovements(branchId, start, end, limit=500) {
     const s = await db.collection(APP.col.stockMovements)
       .where('branchId','==',branchId).get();
+    let results = s.docs.map(d=>({id:d.id,...d.data()}));
+    
+    if (start || end) {
+      const st = start ? start.getTime() : 0;
+      const et = end ? end.getTime() : 9999999999999;
+      results = results.filter(m => {
+        const ms = m.createdAt?.toMillis?.() || Date.now();
+        return ms >= st && ms <= et;
+      });
+    }
+
+    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||Date.now(); const tb=b.createdAt?.toMillis?.()||Date.now(); return tb-ta; })
+      .slice(0, limit);
+  },
+  async getAllMovements(superAdminId, limit=200) {
+    const s = await db.collection(APP.col.stockMovements)
+      .where('superAdminId','==',superAdminId).get();
     return s.docs.map(d=>({id:d.id,...d.data()}))
       .sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; })
       .slice(0, limit);
@@ -77,26 +97,27 @@ const DB = {
     return s.docs.map(d=>({id:d.id,...d.data()}));
   },
   async getBodegaItem(productId, superAdminId) {
-    const s = await db.collection(APP.col.bodegaInventory)
-      .where('productId','==',productId).where('superAdminId','==',superAdminId).limit(1).get();
-    return s.empty ? null : {id:s.docs[0].id,...s.docs[0].data()};
+    const doc = await db.collection(APP.col.bodegaInventory).doc(`${superAdminId}_${productId}`).get();
+    return doc.exists ? {id:doc.id,...doc.data()} : null;
   },
   async updateBodegaStock(productId, superAdminId, delta, type='RECEPTION', reference='') {
+    const docRef = db.collection(APP.col.bodegaInventory).doc(`${superAdminId}_${productId}`);
     const existing = await this.getBodegaItem(productId, superAdminId);
-    const ref = db.collection(APP.col.bodegaInventory);
     let newQty;
     if (existing) {
       newQty = Math.max(0, existing.quantity + delta);
-      await ref.doc(existing.id).update({quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+      await docRef.update({quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
     } else {
       newQty = Math.max(0, delta);
-      await ref.add({productId,superAdminId,quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+      await docRef.set({productId,superAdminId,quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
     }
     // Log movement
+    const p = (await db.collection(APP.col.products).doc(productId).get()).data();
     await this.addMovement({
-      productId, superAdminId, quantity:Math.abs(delta), 
+      productId, productName: p?.name||'Unknown',
+      superAdminId, quantity:Math.abs(delta), 
       type, reference, from:'SUPPLIER', to:'BODEGA',
-      branchId: 'BODEGA' // Special marker for central warehouse movements
+      branchId: 'BODEGA'
     });
     return newQty;
   },
@@ -135,14 +156,45 @@ const DB = {
     return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; });
   },
   async getAllTransactions(superAdminId, start, end) {
+    const resultsMap = new Map();
+    
+    // Attempt 1: Direct query by superAdminId
+    const s1 = await db.collection(APP.col.transactions).where('superAdminId','==',superAdminId).get();
+    s1.docs.forEach(d => resultsMap.set(d.id, {id:d.id, ...d.data()}));
+    
+    // Attempt 2: Branch-based fallback/legacy
     const branches = await this.getBranches(superAdminId);
-    if (!branches.length) return [];
-    const ids = branches.map(b=>b.id).slice(0,10);
-    const s = await db.collection(APP.col.transactions).where('branchId','in',ids).get();
-    let results = s.docs.map(d=>({id:d.id,...d.data()}));
-    if (start) results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms >= start.getTime(); });
-    if (end)   results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms <= end.getTime(); });
-    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; });
+    if (branches.length) {
+      const branchIds = branches.map(b => b.id);
+      for (let i = 0; i < branchIds.length; i += 10) {
+        const ids = branchIds.slice(i, i + 10);
+        const s2 = await db.collection(APP.col.transactions).where('branchId','in',ids).get();
+        s2.docs.forEach(d => {
+          if (!resultsMap.has(d.id)) {
+            resultsMap.set(d.id, {id:d.id, ...d.data()});
+          }
+        });
+      }
+    }
+
+    let results = Array.from(resultsMap.values());
+
+    // Filter by date
+    if (start || end) {
+      const st = start ? start.getTime() : 0;
+      const et = end ? end.getTime() : 9999999999999;
+      results = results.filter(t => {
+        // Fallback: If createdAt is missing (e.g. fresh serverTimestamp), use Date.now() for filtering
+        const ms = t.createdAt?.toMillis?.() || Date.now();
+        return ms >= st && ms <= et;
+      });
+    }
+    
+    return results.sort((a,b)=>{ 
+      const ta=a.createdAt?.toMillis?.()||Date.now(); 
+      const tb=b.createdAt?.toMillis?.()||Date.now(); 
+      return tb-ta; 
+    });
   },
 
   // ---- BRANCHES ----

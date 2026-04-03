@@ -1,7 +1,7 @@
 // ============================================================
 // STERLEIGH POS — Admin Inventory Module
 // ============================================================
-let userData, allProducts = [], inventory = {}, bodegaInventory = [], movements = [];
+let userData, allProducts = [], inventory = {}, bodegaInventory = [], movements = [], sales = [];
 let currentTab = 'stock';
 let searchQuery = '';
 
@@ -10,32 +10,41 @@ async function init() {
   userData = session.data;
   Utils.initSidebarUser(userData);
 
-  // Branch badge
+  // Branch status check
   const branchDoc = await db.collection(APP.col.branches).doc(userData.branchId).get();
-  const branch = branchDoc.exists ? branchDoc.data() : {};
-  document.getElementById('branch-badge').textContent = branch.name || 'Branch';
+  const branch = branchDoc.exists ? branchDoc.data() : null;
+  
+  if (!branch || branch.isActive === false) {
+    alert("This branch has been deactivated or deleted.");
+    AuthService.logout();
+    return;
+  }
+  
+  if (branch.isPaused) {
+    document.getElementById('paused-screen').classList.add('show');
+    return;
+  }
+  // LOAD BASE PRODUCTS FROM SUPER ADMIN
+  allProducts = await DB.getProducts(userData.superAdminId);
 
+  document.getElementById('branch-badge').textContent = branch.name || 'Branch';
   await loadData();
 }
 
 async function loadData() {
   Utils.loading(true);
   try {
-    [allProducts, bodegaInventory] = await Promise.all([
-      DB.getProducts(userData.superAdminId),
-      DB.getBodegaInventory(userData.superAdminId)
-    ]);
     const invItems = await DB.getInventory(userData.branchId);
     inventory = {};
     invItems.forEach(i => { inventory[i.productId] = i.quantity; });
-    movements = await DB.getMovements(userData.branchId);
-
+    movements = []; // Will be loaded by loadMvHistory
+    
     populateProductDropdowns();
     populateCategoryFilter();
     updateStats();
     renderStockTable();
-    renderHistory();
-    renderBodegaTable();
+    loadMvHistory();
+    loadSales();
   } catch (err) {
     console.error(err);
     Utils.toast('Failed to load data', 'error');
@@ -43,8 +52,8 @@ async function loadData() {
 }
 
 // ---- Tab navigation ----
-const tabTitles = { stock:'Current Stock', stockin:'Stock In', stockout:'Stock Out', history:'Movement History', bodega:'Bodega Availability' };
-const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'', bodega:'' };
+const tabTitles = { stock:'Current Stock', stockin:'Stock In', stockout:'Stock Out', history:'Movement History', sales:'Sales History' };
+const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'', sales:'' };
 
 function showTab(tab) {
   currentTab = tab;
@@ -62,10 +71,12 @@ function showTab(tab) {
 
 // ---- Stats ----
 function updateStats() {
-  const total = allProducts.length;
-  const inStock = allProducts.filter(p => (inventory[p.id]||0) > 5).length;
-  const low = allProducts.filter(p => { const q=inventory[p.id]||0; return q>0&&q<=5; }).length;
-  const out = allProducts.filter(p => (inventory[p.id]||0) === 0).length;
+  const branchProductIds = Object.keys(inventory);
+  const branchProducts = allProducts.filter(p => branchProductIds.includes(p.id));
+  const total = branchProducts.length;
+  const inStock = branchProducts.filter(p => (inventory[p.id]||0) > 5).length;
+  const low = branchProducts.filter(p => { const q=inventory[p.id]||0; return q>0&&q<=5; }).length;
+  const out = branchProducts.filter(p => (inventory[p.id]||0) === 0).length;
   document.getElementById('stat-total-products').textContent = total;
   document.getElementById('stat-in-stock').textContent = inStock;
   document.getElementById('stat-low-stock').textContent = low;
@@ -80,12 +91,16 @@ function populateCategoryFilter() {
 }
 
 function applyFilters() { renderStockTable(); }
-function handleSearch(val) { searchQuery = val; if (currentTab==='stock') renderStockTable(); if (currentTab==='bodega') renderBodegaTable(); }
+function handleSearch(val) { searchQuery = val; if (currentTab==='stock') renderStockTable(); if (currentTab==='history') renderHistory(); }
 
 function renderStockTable() {
   const catFilter = document.getElementById('category-filter').value;
   const lvlFilter = document.getElementById('level-filter').value;
-  let list = allProducts;
+  
+  // Show only products already "gotten" for this branch
+  const branchProductIds = Object.keys(inventory);
+  let list = allProducts.filter(p => branchProductIds.includes(p.id));
+  
   if (catFilter) list = list.filter(p => p.category === catFilter);
   if (searchQuery) list = list.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.sku||'').toLowerCase().includes(searchQuery.toLowerCase()));
   if (lvlFilter) {
@@ -98,7 +113,7 @@ function renderStockTable() {
     });
   }
   const tbody = document.getElementById('stock-table-body');
-  if (!list.length) { tbody.innerHTML=`<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">No products found</td></tr>`; return; }
+  if (!list.length) { tbody.innerHTML=`<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">No products found In your branch inventory. Click "Get Products" to carry items.</td></tr>`; return; }
   tbody.innerHTML = list.map(p => {
     const qty = inventory[p.id]||0;
     const level = qty===0?'out':qty<=5?'low':'ok';
@@ -128,30 +143,93 @@ function renderStockTable() {
   }).join('');
 }
 
-// ---- Bodega table ----
-function renderBodegaTable() {
-  let list = allProducts;
-  if (searchQuery && currentTab==='bodega') list = list.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.sku||'').toLowerCase().includes(searchQuery.toLowerCase()));
+// ---- Get Products Modal Logic ----
+function openGetProductsModal() {
+  document.getElementById('gp-search').value = '';
+  document.getElementById('gp-select-all').checked = false;
+  document.getElementById('btn-add-selected').disabled = true;
+  document.getElementById('btn-add-selected').textContent = 'Add Selected Products';
+  renderGetProductsList();
+  openModal('gp-modal');
+}
+
+function renderGetProductsList(search = '') {
+  const tbody = document.getElementById('gp-list-body');
+  const branchProductIds = Object.keys(inventory);
   
-  const tbody = document.getElementById('bodega-table-body');
-  if (!list.length) { tbody.innerHTML=`<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No products available</td></tr>`; return; }
+  // Uncheck select-all when searching
+  document.getElementById('gp-select-all').checked = false;
   
-  tbody.innerHTML = list.map(p => {
-    const bItem = bodegaInventory.find(bi => bi.productId === p.id);
-    const qty = bItem ? bItem.quantity : 0;
-    return `<tr>
-      <td><span style="font-size:.72rem;font-family:monospace;color:var(--text-3);">${p.sku||'—'}</span></td>
-      <td><div style="font-weight:600;">${p.name}</div></td>
-      <td><strong style="color:${qty>0?'var(--success)':'var(--danger)'};font-size:1.05rem;">${qty}</strong></td>
-      <td><span class="badge badge-ghost">${p.category||'—'}</span></td>
-      <td>${p.unit||'pcs'}</td>
-    </tr>`;
-  }).join('');
+  // Show products NOT yet in branch inventory
+  let list = allProducts.filter(p => !branchProductIds.includes(p.id));
+  if (search) list = list.filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || (p.sku||'').toLowerCase().includes(search.toLowerCase()));
+  
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;padding:30px;color:var(--text-3);">No new products available.</td></tr>`;
+    document.getElementById('gp-select-all').disabled = true;
+    return;
+  }
+  
+  document.getElementById('gp-select-all').disabled = false;
+  tbody.innerHTML = list.map(p => `
+    <tr style="border-bottom:1px solid var(--border);">
+      <td style="padding:12px;">
+        <input type="checkbox" class="gp-item-check" data-id="${p.id}" onclick="updateSelectedCount()" style="transform:scale(1.1);cursor:pointer;"/>
+      </td>
+      <td style="padding:12px;">
+        <div style="font-weight:600;font-size:.85rem;">${p.name}</div>
+        <div style="font-size:.72rem;color:var(--text-3);">${p.sku||'No SKU'}</div>
+      </td>
+      <td style="padding:12px;"><span class="badge badge-ghost">${p.category||'General'}</span></td>
+    </tr>
+  `).join('');
+  updateSelectedCount();
+}
+
+function toggleSelectAllItems(checked) {
+  document.querySelectorAll('.gp-item-check').forEach(cb => cb.checked = checked);
+  updateSelectedCount();
+}
+
+function updateSelectedCount() {
+  const selected = document.querySelectorAll('.gp-item-check:checked');
+  const btn = document.getElementById('btn-add-selected');
+  btn.disabled = selected.length === 0;
+  btn.innerHTML = `<i class="ri-add-line"></i> Add Selected (${selected.length})`;
+}
+
+async function pickSelectedProducts() {
+  const selected = Array.from(document.querySelectorAll('.gp-item-check:checked')).map(cb => cb.dataset.id);
+  if (!selected.length) return;
+  
+  Utils.loading(true, `Adding ${selected.length} products...`);
+  try {
+    for (const pid of selected) {
+      await DB.updateStock(pid, userData.branchId, 0);
+    }
+    
+    // Refresh admin data
+    const invItems = await DB.getInventory(userData.branchId);
+    inventory = {};
+    invItems.forEach(i => { inventory[i.productId] = i.quantity; });
+    
+    renderStockTable();
+    updateStats();
+    populateProductDropdowns();
+    renderGetProductsList(document.getElementById('gp-search').value);
+    
+    Utils.toast(`${selected.length} products added to inventory`, 'success');
+  } catch (err) {
+    console.error(err);
+    Utils.toast('Failed to add products', 'error');
+  } finally { Utils.loading(false); }
 }
 
 // ---- Product dropdowns ----
 function populateProductDropdowns() {
-  const opts = allProducts.map(p => `<option value="${p.id}">${p.name} (Stock: ${inventory[p.id]||0} ${p.unit||'pcs'})</option>`).join('');
+  const branchProductIds = Object.keys(inventory);
+  const branchProducts = allProducts.filter(p => branchProductIds.includes(p.id));
+  const opts = branchProducts.map(p => `<option value="${p.id}">${p.name} (Stock: ${inventory[p.id]||0} ${p.unit||'pcs'})</option>`).join('');
   document.getElementById('si-product').innerHTML = '<option value="">— Choose product —</option>' + opts;
   document.getElementById('so-product').innerHTML = '<option value="">— Choose product —</option>' + opts;
 }
@@ -219,25 +297,165 @@ async function submitStockOut() {
 }
 
 // ---- History ----
+function toggleMvDateInputs(val) {
+  const customBox = document.getElementById('mv-custom-dates');
+  customBox.style.display = (val === 'custom') ? 'flex' : 'none';
+  loadMvHistory();
+}
+
+async function loadMvHistory() {
+  const period = document.getElementById('mv-period-filter').value;
+  let start = null, end = null;
+  
+  if (period === 'today') {
+    const r = Utils.dateRange('today'); start = r.start; end = r.end;
+  } else if (period === 'recent') {
+    start = new Date(); start.setDate(start.getDate() - 3); start.setHours(0,0,0,0);
+  } else if (period === '7days') {
+    start = new Date(); start.setDate(start.getDate() - 7); start.setHours(0,0,0,0);
+  } else if (period === 'custom') {
+    const sStr = document.getElementById('mv-start').value;
+    const eStr = document.getElementById('mv-end').value;
+    if (sStr) start = new Date(sStr);
+    if (eStr) end = new Date(eStr + ' 23:59:59');
+  }
+
+  Utils.loading(true, 'Fetching movements…');
+  try {
+    movements = await DB.getMovements(userData.branchId, start, end);
+    renderHistory();
+  } catch (err) { console.error(err); }
+  finally { Utils.loading(false); }
+}
+
 function renderHistory() {
   const typeFilter = document.getElementById('mv-type-filter').value;
   let list = [...movements];
   if (typeFilter) list = list.filter(m => m.type === typeFilter);
   if (searchQuery && currentTab==='history') list = list.filter(m => m.productName.toLowerCase().includes(searchQuery.toLowerCase()));
+  
   const tbody = document.getElementById('history-table-body');
-  if (!list.length) { tbody.innerHTML=`<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No movements found</td></tr>`; return; }
+  if (!list.length) { tbody.innerHTML=`<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No movements found for this period.</td></tr>`; return; }
+  
   tbody.innerHTML = list.map(m => `<tr>
     <td style="font-size:.78rem;">${Utils.datetime(m.createdAt)}</td>
-    <td><span class="movement-type ${m.type}"><i class="ri-${m.type==='IN'?'arrow-down':'arrow-up'}-circle-line"></i> ${m.type}</span></td>
-    <td>${m.productName}</td>
-    <td><strong>${m.type==='IN'?'+':'-'}${m.qty}</strong></td>
-    <td>${m.reason||'—'}</td>
+    <td><span class="movement-type ${m.type}"><i class="ri-${m.type==='IN'?'arrow-down-circle-line':'arrow-up-circle-line'}"></i> ${m.type}</span></td>
+    <td><div style="font-weight:600;font-size:.85rem;">${m.productName}</div><div style="font-size:.65rem;color:var(--text-3);">${m.productId}</div></td>
+    <td><strong style="color:${m.type==='IN'?'var(--success)':'var(--danger)'}">${m.type==='IN'?'+':'-'}${m.qty}</strong></td>
+    <td style="font-size:.8rem;">${m.reason||'—'}</td>
     <td style="font-size:.78rem;color:var(--text-2);">${m.adminName||'—'}</td>
   </tr>`).join('');
+}
+
+// ---- Sales ----
+async function loadSales() {
+  const startStr = document.getElementById('sales-date-start').value;
+  const endStr = document.getElementById('sales-date-end').value;
+  
+  const start = startStr ? new Date(startStr) : null;
+  const end = endStr ? new Date(endStr + ' 23:59:59') : null;
+
+  try {
+    sales = await DB.getTransactions(userData.branchId, start, end);
+    updateSalesStats();
+    renderSalesTable();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function updateSalesStats() {
+  const total = sales.reduce((sum, s) => sum + (s.total||0), 0);
+  const count = sales.length;
+  const avg = count > 0 ? total / count : 0;
+  
+  document.getElementById('stat-sales-total').textContent = Utils.fmt(total);
+  document.getElementById('stat-sales-count').textContent = count;
+  document.getElementById('stat-sales-avg').textContent = Utils.fmt(avg);
+}
+
+function renderSalesTable() {
+  const tbody = document.getElementById('sales-table-body');
+  if (!sales.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">No transactions found for this period.</td></tr>`;
+    return;
+  }
+  
+  tbody.innerHTML = sales.map(s => `
+    <tr>
+      <td><span style="font-family:monospace;font-size:.75rem;color:var(--primary); font-weight:700;">#${(s.refNo||s.id||'').substring(0,8).toUpperCase()}</span></td>
+      <td style="font-size:.8rem;">${Utils.datetime(s.createdAt)}</td>
+      <td style="font-size:.85rem;">${s.cashierName||'Cashier'}</td>
+      <td><span class="badge badge-info">${(s.paymentMethod||'CASH').toUpperCase()}</span></td>
+      <td>${(s.items||[]).length} items</td>
+      <td><strong>${Utils.fmt(s.total)}</strong></td>
+      <td>
+        <button class="btn btn-ghost btn-sm" onclick="viewTransactionDetails('${s.id}')">Details</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function viewTransactionDetails(id) {
+  const s = sales.find(x => x.id === id);
+  if (!s) return;
+  
+  document.getElementById('txn-title').textContent = `Ref: ${s.refNo || (s.id||'').substring(0,8).toUpperCase()}`;
+  document.getElementById('txn-subtitle').textContent = `${Utils.datetime(s.createdAt)} · Cashier: ${s.cashierName||'—'}`;
+  
+  const itemsList = document.getElementById('txn-items-list');
+  itemsList.innerHTML = (s.items||[]).map(item => `
+    <div style="display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.03);">
+      <div>
+        <div style="font-weight:600;font-size:.85rem;">${item.productName}</div>
+        <div style="font-size:.72rem;color:var(--text-3);">${item.qty} ${item.unit||'pcs'} × ${Utils.fmt(item.price)}</div>
+      </div>
+      <div style="font-weight:700;font-size:.85rem;color:var(--text-2);">${Utils.fmt(item.subtotal || (item.qty * item.price))}</div>
+    </div>
+  `).join('') || '<p style="text-align:center;color:var(--text-3);padding:20px;">No items found.</p>';
+  
+  document.getElementById('txn-subtotal').textContent = Utils.fmt(s.subtotal || s.total);
+  document.getElementById('txn-discount').textContent = `-${Utils.fmt(s.discount||0)}`;
+  document.getElementById('txn-total').textContent = Utils.fmt(s.total);
+  document.getElementById('txn-paid').textContent = Utils.fmt(s.cashTendered || s.total);
+  document.getElementById('txn-change').textContent = Utils.fmt(s.change || 0);
+  document.getElementById('txn-payment').textContent = (s.paymentMethod||'CASH').toUpperCase();
+  
+  openModal('txn-modal');
 }
 
 // ---- Modal helpers ----
 function openStockInModal() { showTab('stockin'); }
 function openStockOutModal() { showTab('stockout'); }
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+async function init() {
+  const session = await AuthService.requireAuth(APP.roles.ADMIN);
+  userData = session.data;
+  Utils.initSidebarUser(userData);
+
+  // Branch status check
+  const branchDoc = await db.collection(APP.col.branches).doc(userData.branchId).get();
+  const branch = branchDoc.exists ? branchDoc.data() : null;
+  
+  if (!branch || branch.isActive === false) {
+    alert("This branch has been deactivated or deleted.");
+    AuthService.logout();
+    return;
+  }
+  
+  if (branch.isPaused) {
+    document.getElementById('paused-screen').classList.add('show');
+    return;
+  }
+
+  // LOAD BASE PRODUCTS FROM SUPER ADMIN
+  allProducts = await DB.getProducts(userData.superAdminId);
+
+  document.getElementById('branch-badge').textContent = branch.name || 'Branch';
+  await loadData();
+}
 
 init();

@@ -13,7 +13,8 @@ service cloud.firestore {
       return isSignedIn() && getUserData().role == role;
     }
     function isSuperAdmin() {
-      return hasRole('superAdmin');
+      // Direct check to avoid any doubt
+      return isSignedIn() && (getUserData().role == 'superAdmin' || getUserData().role == 'superadmin');
     }
     function isAdmin() {
       return hasRole('admin');
