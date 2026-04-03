@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>STERLEIGH POS — Admin Inventory</title>
+  <link rel="manifest" href="../../manifest.json"/>
+  <meta name="theme-color" content="#F59E0B"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"/>
+  <link rel="stylesheet" href="../../css/main.css"/>
+  <style>
+    .stock-indicator { display:flex; align-items:center; gap:8px; }
+    .stock-bar { flex:1; height:6px; background:var(--bg-500); border-radius:100px; overflow:hidden; max-width:80px; }
+    .stock-fill { height:100%; border-radius:100px; }
+    .stock-fill.high { background:var(--success); }
+    .stock-fill.med  { background:var(--warning); }
+    .stock-fill.low  { background:var(--danger); }
+    .tab-content { display:none; }
+    .tab-content.active { display:block; }
+    .tab-nav { display:flex; gap:4px; border-bottom:1px solid var(--border); margin-bottom:20px; }
+    .tab-nav-btn { padding:10px 18px; font-size:.85rem; font-weight:600; color:var(--text-2); cursor:pointer; border-bottom:2px solid transparent; transition:var(--trans); background:none; border-top:none; border-left:none; border-right:none; }
+    .tab-nav-btn:hover { color:var(--text-1); }
+    .tab-nav-btn.active { color:var(--primary); border-bottom-color:var(--primary); }
+    .movement-type { font-weight:700; display:inline-flex; align-items:center; gap:5px; }
+    .movement-type.IN  { color:var(--success); }
+    .movement-type.OUT { color:var(--danger); }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-mark">⚡</div>
+      <div><div class="logo-name">STERLEIGH POS</div><div class="logo-sub">Admin Panel</div></div>
+    </div>
+    <div class="sidebar-nav">
+      <span class="nav-section">Inventory</span>
+      <div class="nav-item active" id="nav-stock" onclick="showTab('stock')"><i class="ri-stack-line"></i> Current Stock</div>
+      <div class="nav-item" id="nav-stockin"  onclick="showTab('stockin')"><i class="ri-arrow-down-circle-line"></i> Stock In</div>
+      <div class="nav-item" id="nav-stockout" onclick="showTab('stockout')"><i class="ri-arrow-up-circle-line"></i> Stock Out</div>
+      <div class="nav-item" id="nav-history"  onclick="showTab('history')"><i class="ri-history-line"></i> Movement History</div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <div class="user-av" id="user-avatar">A</div>
+        <div class="user-info"><div class="user-name" id="user-name">Admin</div><div class="user-role" id="user-role">admin</div></div>
+      </div>
+      <button class="btn btn-ghost btn-full btn-sm" onclick="AuthService.logout()"><i class="ri-logout-box-line"></i> Logout</button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title" id="page-title">Current Stock</div>
+        <span class="badge badge-info" id="branch-badge">—</span>
+      </div>
+      <div class="topbar-right">
+        <div class="search-box"><i class="ri-search-line"></i><input type="text" id="main-search" placeholder="Search…" style="width:200px;" oninput="handleSearch(this.value)"/></div>
+        <button class="btn btn-primary btn-sm" id="topbar-action-btn" onclick="openStockInModal()"><i class="ri-add-line"></i> Stock In</button>
+      </div>
+    </div>
+
+    <div class="page-content">
+
+      <!-- Tab: Current Stock -->
+      <div class="tab-content active" id="tab-stock">
+        <div class="stats-grid" style="margin-bottom:20px;">
+          <div class="stat-card s-accent"><div class="stat-icon s-accent"><i class="ri-stack-line"></i></div><div class="stat-value" id="stat-total-products">—</div><div class="stat-label">Total Products</div></div>
+          <div class="stat-card s-success"><div class="stat-icon s-success"><i class="ri-checkbox-circle-line"></i></div><div class="stat-value" id="stat-in-stock">—</div><div class="stat-label">In Stock</div></div>
+          <div class="stat-card s-danger"><div class="stat-icon s-danger"><i class="ri-error-warning-line"></i></div><div class="stat-value" id="stat-low-stock">—</div><div class="stat-label">Low Stock (≤5)</div></div>
+          <div class="stat-card s-primary"><div class="stat-icon s-primary"><i class="ri-close-circle-line"></i></div><div class="stat-value" id="stat-out-stock">—</div><div class="stat-label">Out of Stock</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Inventory List</h3>
+            <div style="display:flex;gap:8px;">
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="category-filter" onchange="applyFilters()"><option value="">All Categories</option></select>
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="level-filter" onchange="applyFilters()">
+                <option value="">All Levels</option><option value="out">Out of Stock</option><option value="low">Low Stock</option><option value="ok">In Stock</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>SKU</th><th>Product Name</th><th>Category</th><th>Stock Level</th><th>Qty</th><th>Unit</th><th>Actions</th></tr></thead>
+            <tbody id="stock-table-body"><tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- Tab: Stock In -->
+      <div class="tab-content" id="tab-stockin">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title"><i class="ri-arrow-down-circle-line" style="color:var(--success);"></i> Stock In — Add Inventory</h3></div>
+          <div class="card-body">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Select Product</label>
+                <select class="form-control" id="si-product" onchange="fillProductInfo('si')"><option value="">— Choose product —</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Quantity to Add</label>
+                <input type="number" id="si-qty" class="form-control" placeholder="0" min="1"/>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Current Stock</label>
+                <input type="text" id="si-current" class="form-control" readonly placeholder="—"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Reason / Supplier</label>
+                <input type="text" id="si-reason" class="form-control" placeholder="e.g. Delivery from supplier"/>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Notes (optional)</label>
+              <input type="text" id="si-notes" class="form-control" placeholder="Any additional notes…"/>
+            </div>
+            <button class="btn btn-success" onclick="submitStockIn()"><i class="ri-arrow-down-circle-line"></i> Confirm Stock In</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: Stock Out -->
+      <div class="tab-content" id="tab-stockout">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title"><i class="ri-arrow-up-circle-line" style="color:var(--danger);"></i> Stock Out — Remove Inventory</h3></div>
+          <div class="card-body">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Select Product</label>
+                <select class="form-control" id="so-product" onchange="fillProductInfo('so')"><option value="">— Choose product —</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Quantity to Remove</label>
+                <input type="number" id="so-qty" class="form-control" placeholder="0" min="1"/>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Current Stock</label>
+                <input type="text" id="so-current" class="form-control" readonly placeholder="—"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Reason</label>
+                <select class="form-control" id="so-reason">
+                  <option value="Damaged">Damaged / Defective</option>
+                  <option value="Expired">Expired</option>
+                  <option value="Returned">Returned to supplier</option>
+                  <option value="Internal Use">Internal Use</option>
+                  <option value="Adjustment">Stock Adjustment</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Notes (optional)</label>
+              <input type="text" id="so-notes" class="form-control" placeholder="e.g. Ref number, details…"/>
+            </div>
+            <button class="btn btn-danger" onclick="submitStockOut()"><i class="ri-arrow-up-circle-line"></i> Confirm Stock Out</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: Movement History -->
+      <div class="tab-content" id="tab-history">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Stock Movement History</h3>
+            <div style="display:flex;gap:8px;">
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="mv-type-filter" onchange="renderHistory()">
+                <option value="">All Types</option><option value="IN">Stock In</option><option value="OUT">Stock Out</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Date/Time</th><th>Type</th><th>Product</th><th>Qty</th><th>Reason</th><th>By</th></tr></thead>
+            <tbody id="history-table-body"><tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
+
+    </div><!-- /page-content -->
+  </div><!-- /main-content -->
+</div><!-- /app-layout -->
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="../../js/config.js"></script>
+<script src="../../js/auth.js"></script>
+<script src="../../js/db.js"></script>
+<script src="../../js/utils.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

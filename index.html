@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <meta name="description" content="STERLEIGH Electrical Hardware Point of Sale System"/>
+  <title>STERLEIGH POS — Login</title>
+  <link rel="manifest" href="manifest.json"/>
+  <meta name="theme-color" content="#F59E0B"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"/>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:'Inter',sans-serif;background:#0A0F1E;color:#F8FAFC;min-height:100vh;display:flex;overflow:hidden;}
+
+    /* ---- Left Panel ---- */
+    .left-panel{
+      flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+      padding:40px;position:relative;overflow:hidden;
+    }
+    .left-panel::before{
+      content:'';position:absolute;inset:0;
+      background:radial-gradient(ellipse at 20% 50%,rgba(245,158,11,.15) 0%,transparent 60%),
+                 radial-gradient(ellipse at 80% 20%,rgba(59,130,246,.12) 0%,transparent 50%),
+                 radial-gradient(ellipse at 60% 80%,rgba(16,185,129,.08) 0%,transparent 40%);
+    }
+    .grid-overlay{
+      position:absolute;inset:0;
+      background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),
+                       linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+      background-size:50px 50px;
+    }
+    .left-content{position:relative;z-index:1;text-align:center;max-width:400px;}
+    .brand-logo{
+      width:80px;height:80px;background:linear-gradient(135deg,#F59E0B,#D97706);
+      border-radius:22px;display:flex;align-items:center;justify-content:center;
+      font-size:2rem;font-weight:900;color:#0A0F1E;margin:0 auto 28px;
+      box-shadow:0 0 40px rgba(245,158,11,.35);
+      animation:pulse-glow 3s ease-in-out infinite;
+    }
+    @keyframes pulse-glow{0%,100%{box-shadow:0 0 40px rgba(245,158,11,.35);}50%{box-shadow:0 0 60px rgba(245,158,11,.55);}}
+    .brand-name{font-size:2rem;font-weight:900;letter-spacing:-.5px;margin-bottom:8px;}
+    .brand-name span{color:#F59E0B;}
+    .brand-tagline{font-size:.95rem;color:#64748B;margin-bottom:40px;}
+    .feature-list{display:flex;flex-direction:column;gap:14px;text-align:left;}
+    .feature-item{display:flex;align-items:center;gap:14px;padding:14px 18px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);border-radius:12px;transition:all .3s;}
+    .feature-item:hover{background:rgba(245,158,11,.07);border-color:rgba(245,158,11,.25);}
+    .feature-icon{width:38px;height:38px;border-radius:10px;background:rgba(245,158,11,.12);color:#F59E0B;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0;}
+    .feature-text h4{font-size:.85rem;font-weight:600;margin-bottom:2px;}
+    .feature-text p{font-size:.75rem;color:#64748B;}
+
+    /* ---- Right Panel (Login Form) ---- */
+    .right-panel{
+      width:440px;min-height:100vh;background:#0F172A;border-left:1px solid rgba(255,255,255,.07);
+      display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px;
+    }
+    .login-box{width:100%;}
+    .login-header{margin-bottom:32px;}
+    .login-header h2{font-size:1.6rem;font-weight:800;margin-bottom:6px;}
+    .login-header p{font-size:.875rem;color:#64748B;}
+
+    .form-group{display:flex;flex-direction:column;gap:6px;margin-bottom:18px;}
+    .form-label{font-size:.72rem;font-weight:700;color:#94A3B8;text-transform:uppercase;letter-spacing:.05em;}
+    .input-wrap{position:relative;}
+    .input-wrap i{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#475569;font-size:1.05rem;pointer-events:none;}
+    .form-input{
+      width:100%;background:#1A2035;border:1px solid rgba(255,255,255,.07);
+      color:#F8FAFC;padding:12px 14px 12px 42px;border-radius:10px;
+      font-size:.9rem;transition:all .2s;outline:none;
+    }
+    .form-input:focus{border-color:#F59E0B;box-shadow:0 0 0 3px rgba(245,158,11,.2);}
+    .form-input::placeholder{color:#475569;}
+    .toggle-pw{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:#475569;cursor:pointer;font-size:1.05rem;transition:color .2s;}
+    .toggle-pw:hover{color:#94A3B8;}
+
+    .btn-login{
+      width:100%;padding:13px;border-radius:10px;background:#F59E0B;color:#0A0F1E;
+      font-size:.95rem;font-weight:700;border:none;cursor:pointer;transition:all .2s;
+      display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px;
+    }
+    .btn-login:hover{background:#D97706;box-shadow:0 0 25px rgba(245,158,11,.4);}
+    .btn-login:disabled{opacity:.5;cursor:not-allowed;}
+
+    .error-msg{display:none;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:12px 16px;font-size:.85rem;color:#EF4444;margin-bottom:16px;align-items:center;gap:10px;}
+    .error-msg.show{display:flex;}
+
+    .login-footer{text-align:center;margin-top:28px;font-size:.78rem;color:#475569;}
+    .divider{display:flex;align-items:center;gap:14px;margin:24px 0;color:#334155;font-size:.75rem;font-weight:600;}
+    .divider::before,.divider::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.07);}
+
+    /* Spinner */
+    .spinner{width:18px;height:18px;border:2px solid rgba(10,15,30,.4);border-top-color:#0A0F1E;border-radius:50%;animation:spin .7s linear infinite;display:none;}
+    @keyframes spin{to{transform:rotate(360deg);}}
+
+    /* PWA install banner */
+    #pwa-banner{display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1E293B;border:1px solid rgba(245,158,11,.3);border-radius:12px;padding:12px 20px;font-size:.82rem;color:#94A3B8;align-items:center;gap:14px;z-index:99;box-shadow:0 8px 30px rgba(0,0,0,.4);}
+    #pwa-banner.show{display:flex;}
+    #pwa-install{background:#F59E0B;color:#0A0F1E;border:none;padding:6px 14px;border-radius:7px;font-size:.78rem;font-weight:700;cursor:pointer;}
+
+    @media(max-width:768px){
+      .left-panel{display:none;}
+      .right-panel{width:100%;border-left:none;}
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Left decorative panel -->
+  <div class="left-panel">
+    <div class="grid-overlay"></div>
+    <div class="left-content">
+      <div class="brand-logo">⚡</div>
+      <h1 class="brand-name">STERLEIGH <span>POS</span></h1>
+      <p class="brand-tagline">Electrical Hardware Point of Sale System</p>
+      <div class="feature-list">
+        <div class="feature-item">
+          <div class="feature-icon"><i class="ri-shopping-cart-2-line"></i></div>
+          <div class="feature-text"><h4>Fast Checkout</h4><p>Sell products quickly with real-time stock tracking</p></div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon"><i class="ri-stack-line"></i></div>
+          <div class="feature-text"><h4>Inventory Control</h4><p>Stock in/out management with movement history</p></div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon"><i class="ri-store-2-line"></i></div>
+          <div class="feature-text"><h4>Multi-Branch</h4><p>Monitor all your branches from one dashboard</p></div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon"><i class="ri-bar-chart-box-line"></i></div>
+          <div class="feature-text"><h4>Reports & Analytics</h4><p>Sales reports and insights across all locations</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right login panel -->
+  <div class="right-panel">
+    <div class="login-box">
+      <div class="login-header">
+        <h2>Welcome back 👋</h2>
+        <p>Sign in to your account to continue</p>
+      </div>
+
+      <div class="error-msg" id="error-msg">
+        <i class="ri-error-warning-line"></i>
+        <span id="error-text"></span>
+      </div>
+
+      <form id="login-form" autocomplete="on">
+        <div class="form-group">
+          <label class="form-label" for="email">Email Address</label>
+          <div class="input-wrap">
+            <i class="ri-mail-line"></i>
+            <input type="email" id="email" class="form-input" placeholder="yourname@email.com" required autocomplete="email"/>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="password">Password</label>
+          <div class="input-wrap">
+            <i class="ri-lock-line"></i>
+            <input type="password" id="password" class="form-input" placeholder="••••••••" required autocomplete="current-password"/>
+            <i class="ri-eye-off-line toggle-pw" id="toggle-pw"></i>
+          </div>
+        </div>
+        <button type="submit" class="btn-login" id="btn-login">
+          <div class="spinner" id="login-spinner"></div>
+          <span id="btn-text">Sign In</span>
+          <i class="ri-arrow-right-line" id="btn-icon"></i>
+        </button>
+      </form>
+
+      <div class="divider">SYSTEM INFORMATION</div>
+      <div class="login-footer">
+        <p>Access is role-based. Contact your Super Admin for credentials.</p>
+        <p style="margin-top:12px;">
+          <a href="register.html" style="color:#F59E0B;font-weight:600;font-size:.82rem;display:inline-flex;align-items:center;gap:5px;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+            Create an account (Setup)
+          </a>
+        </p>
+        <p style="margin-top:8px;color:#334155;">Version 1.0.0 &nbsp;·&nbsp; STERLEIGH Electrical Hardware</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- PWA Install Banner -->
+  <div id="pwa-banner">
+    <i class="ri-install-line" style="color:#F59E0B;"></i>
+    <span>Install STERLEIGH POS for a better experience</span>
+    <button id="pwa-install">Install</button>
+    <button onclick="document.getElementById('pwa-banner').classList.remove('show')" style="background:none;border:none;color:#475569;cursor:pointer;font-size:1rem;">✕</button>
+  </div>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script>
+    // ---- Login form ----
+    const form    = document.getElementById('login-form');
+    const errMsg  = document.getElementById('error-msg');
+    const errText = document.getElementById('error-text');
+    const spinner = document.getElementById('login-spinner');
+    const btnText = document.getElementById('btn-text');
+    const btnIcon = document.getElementById('btn-icon');
+    const btnLogin= document.getElementById('btn-login');
+
+    // Redirect if already logged in
+    auth.onAuthStateChanged(async user => {
+      if (user) {
+        const data = await AuthService.getUserData(user.uid);
+        if (data) { AuthService.currentUserData = data; AuthService._route(data); }
+      }
+    });
+
+    // Toggle password visibility
+    document.getElementById('toggle-pw').addEventListener('click', () => {
+      const pw = document.getElementById('password');
+      const icon = document.getElementById('toggle-pw');
+      if (pw.type === 'password') { pw.type='text'; icon.className='ri-eye-line toggle-pw'; }
+      else { pw.type='password'; icon.className='ri-eye-off-line toggle-pw'; }
+    });
+
+    // Submit
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email    = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+
+      // Loading state
+      btnLogin.disabled = true;
+      spinner.style.display = 'block';
+      btnText.textContent = 'Signing in…';
+      btnIcon.style.display = 'none';
+      errMsg.classList.remove('show');
+
+      const result = await AuthService.login(email, password);
+
+      if (result.ok) {
+        btnText.textContent = 'Redirecting…';
+        AuthService._route(result.data);
+      } else {
+        errText.textContent = result.error;
+        errMsg.classList.add('show');
+        btnLogin.disabled = false;
+        spinner.style.display = 'none';
+        btnText.textContent = 'Sign In';
+        btnIcon.style.display = 'block';
+      }
+    });
+
+    // ---- PWA Install ----
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault(); deferredPrompt = e;
+      document.getElementById('pwa-banner').classList.add('show');
+    });
+    document.getElementById('pwa-install').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('pwa-banner').classList.remove('show');
+    });
+
+    // ---- Register Service Worker ----
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').then(() => console.log('SW registered'));
+    }
+  </script>
+</body>
+</html>

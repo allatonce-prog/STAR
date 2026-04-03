@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>STERLEIGH POS — Super Admin</title>
+  <link rel="manifest" href="../../manifest.json"/>
+  <meta name="theme-color" content="#F59E0B"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"/>
+  <link rel="stylesheet" href="../../css/main.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    .section-page { display:none; }
+    .section-page.active { display:block; }
+    .price-cell { display:flex; align-items:center; gap:8px; }
+    .price-input-inline { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius-s); padding:4px 10px; color:var(--text-1); font-size:.875rem; width:100px; outline:none; }
+    .price-input-inline:focus { border-color:var(--primary); }
+    .branch-card { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius-m); padding:20px; transition:var(--trans-slow); cursor:pointer; }
+    .branch-card:hover { border-color:var(--primary); transform:translateY(-3px); box-shadow:0 8px 30px rgba(245,158,11,.15); }
+    .branch-card-header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:14px; }
+    .branch-icon { width:46px; height:46px; border-radius:var(--radius); background:rgba(245,158,11,.12); color:var(--primary); display:flex; align-items:center; justify-content:center; font-size:1.3rem; }
+    .branch-name { font-size:1rem; font-weight:700; margin-bottom:4px; }
+    .branch-sub  { font-size:.78rem; color:var(--text-3); }
+    .branch-stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .branch-stat { background:var(--bg-600); border-radius:var(--radius-s); padding:10px; }
+    .branch-stat-val { font-size:1.1rem; font-weight:800; }
+    .branch-stat-lbl { font-size:.68rem; color:var(--text-3); text-transform:uppercase; letter-spacing:.04em; }
+    .branches-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px; }
+    .user-tabs { display:flex; gap:0; border-bottom:1px solid var(--border); margin-bottom:16px; }
+    .user-tab-btn { padding:9px 20px; font-size:.83rem; font-weight:600; color:var(--text-2); cursor:pointer; border-bottom:2px solid transparent; transition:var(--trans); background:none; border-top:none; border-left:none; border-right:none; }
+    .user-tab-btn.active { color:var(--primary); border-bottom-color:var(--primary); }
+    .user-tab-content { display:none; }
+    .user-tab-content.active { display:block; }
+    .branch-user-row { display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--bg-700); border-radius:var(--radius); margin-bottom:8px; }
+    .branch-user-av { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:.85rem; font-weight:700; flex-shrink:0; }
+    .branch-user-av.cashier { background:rgba(59,130,246,.2); color:var(--accent); }
+    .branch-user-av.admin   { background:rgba(245,158,11,.2); color:var(--primary); }
+    .branch-user-info { flex:1; min-width:0; }
+    .branch-user-name { font-size:.85rem; font-weight:600; }
+    .branch-user-email { font-size:.72rem; color:var(--text-3); }
+    .role-pick { padding:12px; border-radius:var(--radius); border:2px solid var(--border); cursor:pointer; text-align:center; transition:all .2s; }
+    .role-pick.selected { border-color:var(--primary); background:rgba(245,158,11,.08); }
+    .role-pick.selected i { color:var(--primary) !important; }
+    .user-row-badge { font-size:.68rem; padding:2px 8px; border-radius:100px; font-weight:700; text-transform:uppercase; }
+    .chart-container { position:relative; height:280px; }
+    .period-btns { display:flex; gap:6px; }
+    .period-btn { padding:6px 14px; border-radius:100px; font-size:.75rem; font-weight:600; cursor:pointer; border:1px solid var(--border); color:var(--text-2); background:transparent; transition:var(--trans); }
+    .period-btn:hover { background:var(--bg-500); }
+    .period-btn.active { background:var(--primary); color:#0A0F1E; border-color:var(--primary); }
+    /* Pricing calculator */
+    .pricing-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:14px; }
+    .pricing-field { display:flex; flex-direction:column; gap:5px; }
+    .pricing-label { font-size:.7rem; font-weight:700; color:var(--text-2); text-transform:uppercase; letter-spacing:.05em; }
+    .pricing-input-wrap { position:relative; }
+    .pricing-prefix { position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:.82rem; color:var(--text-3); font-weight:600; pointer-events:none; }
+    .pricing-suffix { position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:.82rem; color:var(--text-3); font-weight:600; pointer-events:none; }
+    .pricing-input { width:100%; background:var(--bg-700); border:1.5px solid var(--border); color:var(--text-1); border-radius:var(--radius); font-size:.9rem; font-weight:600; outline:none; transition:var(--trans); padding:10px 28px; text-align:right; }
+    .pricing-input:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--primary-glow); }
+    .pricing-input.computed { border-color:var(--success); background:rgba(16,185,129,.06); color:var(--success); }
+    .profit-bar { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px; margin-bottom:14px; display:flex; align-items:center; gap:14px; }
+    .profit-bar-inner { flex:1; height:8px; background:var(--bg-500); border-radius:100px; overflow:hidden; }
+    .profit-bar-fill { height:100%; border-radius:100px; background:linear-gradient(90deg,var(--success),#34D399); transition:width .4s ease; }
+    .profit-label { font-size:.75rem; color:var(--text-2); white-space:nowrap; }
+    .profit-value { font-size:.88rem; font-weight:700; color:var(--success); white-space:nowrap; }
+    .pricing-arrow { display:flex; align-items:center; justify-content:center; color:var(--text-3); font-size:.8rem; padding-top:22px; }
+  </style>
+</head>
+<body>
+<div class="app-layout">
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-mark">⚡</div>
+      <div><div class="logo-name">STERLEIGH POS</div><div class="logo-sub">Super Admin</div></div>
+    </div>
+    <div class="sidebar-nav">
+      <span class="nav-section">Overview</span>
+      <div class="nav-item active" id="nav-dashboard" onclick="showSection('dashboard')"><i class="ri-dashboard-line"></i> Dashboard</div>
+      <div class="nav-item" id="nav-reports" onclick="showSection('reports')"><i class="ri-bar-chart-box-line"></i> Reports</div>
+      <span class="nav-section">Management</span>
+      <div class="nav-item" id="nav-products" onclick="showSection('products')"><i class="ri-price-tag-3-line"></i> Products & Prices</div>
+      <div class="nav-item" id="nav-branches" onclick="showSection('branches')"><i class="ri-store-2-line"></i> Branches</div>
+      <div class="nav-item" id="nav-users" onclick="showSection('users')"><i class="ri-team-line"></i> Users</div>
+      <div class="nav-item" id="nav-categories" onclick="showSection('categories')"><i class="ri-folder-line"></i> Categories</div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="sidebar-user">
+        <div class="user-av" id="user-avatar">S</div>
+        <div class="user-info"><div class="user-name" id="user-name">Super Admin</div><div class="user-role" id="user-role">superAdmin</div></div>
+      </div>
+      <button class="btn btn-ghost btn-full btn-sm" onclick="AuthService.logout()"><i class="ri-logout-box-line"></i> Logout</button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title" id="section-title">Dashboard</div>
+      </div>
+      <div class="topbar-right">
+        <div class="search-box"><i class="ri-search-line"></i><input type="text" id="global-search" placeholder="Search…" style="width:180px;" oninput="handleSearch(this.value)"/></div>
+        <button class="btn btn-primary btn-sm" id="section-action-btn" onclick="sectionAction()"><i class="ri-add-line"></i> Add Product</button>
+      </div>
+    </div>
+
+    <div class="page-content">
+
+      <!-- DASHBOARD -->
+      <div class="section-page active" id="section-dashboard">
+        <div class="stats-grid" style="margin-bottom:20px;" id="dash-stats"></div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:20px;">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Sales Overview</h3>
+              <div class="period-btns">
+                <button class="period-btn active" onclick="loadSalesChart('week',this)">7 Days</button>
+                <button class="period-btn" onclick="loadSalesChart('month',this)">Month</button>
+              </div>
+            </div>
+            <div class="card-body"><div class="chart-container"><canvas id="sales-chart"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Top Products</h3></div>
+            <div class="card-body"><div id="top-products-list"></div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Branch Performance</h3><span class="badge badge-info" id="branches-count"></span></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Branch</th><th>Today's Sales</th><th>Transactions</th><th>Status</th></tr></thead>
+            <tbody id="branch-perf-table"></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- REPORTS -->
+      <div class="section-page" id="section-reports">
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-body">
+            <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
+              <div class="form-group" style="margin:0;flex:1;min-width:150px;">
+                <label class="form-label">Branch</label>
+                <select class="form-control" id="rpt-branch"><option value="">All Branches</option></select>
+              </div>
+              <div class="form-group" style="margin:0;flex:1;min-width:130px;">
+                <label class="form-label">From Date</label>
+                <input type="date" class="form-control" id="rpt-from"/>
+              </div>
+              <div class="form-group" style="margin:0;flex:1;min-width:130px;">
+                <label class="form-label">To Date</label>
+                <input type="date" class="form-control" id="rpt-to"/>
+              </div>
+              <button class="btn btn-primary" onclick="generateReport()"><i class="ri-bar-chart-line"></i> Generate</button>
+            </div>
+          </div>
+        </div>
+        <div class="stats-grid" style="margin-bottom:20px;" id="rpt-stats"></div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Transaction List</h3><span class="badge badge-ghost" id="rpt-count">0 transactions</span></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Ref No.</th><th>Date</th><th>Branch</th><th>Cashier</th><th>Items</th><th>Discount</th><th>Total</th><th>Payment</th></tr></thead>
+            <tbody id="rpt-table-body"><tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Run a report to see transactions</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- PRODUCTS & PRICES -->
+      <div class="section-page" id="section-products">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Products & Prices</h3>
+            <div style="display:flex;gap:8px;">
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="prod-cat-filter" onchange="renderProductsTable()"><option value="">All Categories</option></select>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>SKU</th><th>Product Name</th><th>Category</th><th>Cost</th><th>Markup</th><th>Price</th><th>Unit</th><th>Actions</th></tr></thead>
+            <tbody id="products-table-body"></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- BRANCHES -->
+      <div class="section-page" id="section-branches">
+        <div class="branches-grid" id="branches-grid"></div>
+      </div>
+
+      <!-- USERS -->
+      <div class="section-page" id="section-users">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">System Users</h3>
+            <div style="display:flex;gap:8px;">
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="user-branch-filter" onchange="renderUsersTable()"><option value="">All Branches</option></select>
+              <select class="form-control" style="width:auto;padding:7px 12px;font-size:.8rem;" id="user-role-filter"   onchange="renderUsersTable()"><option value="">All Roles</option><option value="cashier">Cashier</option><option value="admin">Admin</option></select>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th></tr></thead>
+            <tbody id="users-table-body"></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- CATEGORIES -->
+      <div class="section-page" id="section-categories">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Product Categories</h3></div>
+          <div class="card-body" style="max-width:500px;">
+            <div style="display:flex;gap:10px;margin-bottom:20px;">
+              <input type="text" id="new-category-name" class="form-control" placeholder="Category name…"/>
+              <button class="btn btn-primary" onclick="addCategory()"><i class="ri-add-line"></i> Add</button>
+            </div>
+            <div id="categories-list"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ADD PRODUCT MODAL -->
+<div class="modal-overlay" id="product-modal">
+  <div class="modal modal-lg">
+    <div class="modal-header"><h3 class="modal-title" id="product-modal-title">Add Product</h3><button class="modal-close" onclick="closeModal('product-modal')"><i class="ri-close-line"></i></button></div>
+    <div class="modal-body">
+      <!-- Basic Info -->
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Product Name *</label><input type="text" id="pm-name" class="form-control" placeholder="e.g. 14mm Electrical Wire"/></div>
+        <div class="form-group"><label class="form-label">SKU</label><input type="text" id="pm-sku" class="form-control" placeholder="e.g. WIRE-14MM-CU"/></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Category *</label><select class="form-control" id="pm-category"><option value="">— Select —</option></select></div>
+        <div class="form-group"><label class="form-label">Unit</label><select class="form-control" id="pm-unit"><option value="pcs">pcs</option><option value="meters">meters</option><option value="box">box</option><option value="set">set</option><option value="roll">roll</option><option value="pair">pair</option><option value="kg">kg</option></select></div>
+      </div>
+
+      <!-- Pricing Calculator -->
+      <div style="background:var(--bg-700);border:1px solid var(--border);border-radius:var(--radius-m);padding:16px;margin-bottom:14px;">
+        <div style="font-size:.75rem;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;display:flex;align-items:center;gap:7px;">
+          <i class="ri-calculator-line" style="color:var(--primary);"></i> Pricing Calculator
+          <span style="font-size:.65rem;font-weight:500;color:var(--text-3);">(auto-computes when 2 fields are filled)</span>
+        </div>
+        <div class="pricing-grid">
+          <!-- Cost -->
+          <div class="pricing-field">
+            <div class="pricing-label">Cost (Buying Price)</div>
+            <div class="pricing-input-wrap">
+              <span class="pricing-prefix">₱</span>
+              <input type="number" class="pricing-input" id="pm-cost" placeholder="0.00" min="0" step="0.01" oninput="onPricingInput('cost')"/>
+            </div>
+          </div>
+          <!-- Arrow -->
+          <div class="pricing-arrow"><i class="ri-arrow-left-right-line"></i></div>
+          <!-- Markup -->
+          <div class="pricing-field" style="grid-column:unset;">
+            <div class="pricing-label">Markup %</div>
+            <div class="pricing-input-wrap">
+              <input type="number" class="pricing-input" id="pm-markup" placeholder="0" min="0" step="0.1" oninput="onPricingInput('markup')"/>
+              <span class="pricing-suffix">%</span>
+            </div>
+          </div>
+        </div>
+        <!-- Profit bar -->
+        <div class="profit-bar" id="profit-bar" style="display:none;">
+          <div class="profit-label">Profit Margin</div>
+          <div class="profit-bar-inner"><div class="profit-bar-fill" id="profit-fill" style="width:0%;"></div></div>
+          <div class="profit-value" id="profit-value">+₱0.00</div>
+          <div class="profit-label" id="profit-pct" style="color:var(--success);"></div>
+        </div>
+        <!-- Selling Price -->
+        <div class="pricing-field">
+          <div class="pricing-label" style="color:var(--primary);">Selling Price (What customer pays) *</div>
+          <div class="pricing-input-wrap">
+            <span class="pricing-prefix" style="color:var(--primary);">₱</span>
+            <input type="number" class="pricing-input" id="pm-price" placeholder="0.00" min="0" step="0.01"
+              style="border-color:rgba(245,158,11,.4);font-size:1.1rem;padding:12px 32px;"
+              oninput="onPricingInput('price')"/>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group"><label class="form-label">Description</label><input type="text" id="pm-desc" class="form-control" placeholder="Short description…"/></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('product-modal')">Cancel</button><button class="btn btn-primary" onclick="saveProduct()"><i class="ri-save-line"></i> Save Product</button></div>
+  </div>
+</div>
+
+<!-- ADD BRANCH MODAL -->
+<div class="modal-overlay" id="branch-modal">
+  <div class="modal">
+    <div class="modal-header"><h3 class="modal-title">Add New Branch</h3><button class="modal-close" onclick="closeModal('branch-modal')"><i class="ri-close-line"></i></button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">Branch Name *</label><input type="text" id="bm-name" class="form-control" placeholder="e.g. Main Branch - Davao"/></div>
+      <div class="form-group"><label class="form-label">Address</label><input type="text" id="bm-address" class="form-control" placeholder="Complete address…"/></div>
+      <div class="form-group"><label class="form-label">Contact Number</label><input type="text" id="bm-contact" class="form-control" placeholder="+63…"/></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('branch-modal')">Cancel</button><button class="btn btn-primary" onclick="saveBranch()"><i class="ri-store-2-line"></i> Create Branch</button></div>
+  </div>
+</div>
+
+<!-- BRANCH DETAIL MODAL -->
+<div class="modal-overlay" id="branch-detail-modal">
+  <div class="modal modal-xl">
+    <div class="modal-header">
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div style="width:44px;height:44px;border-radius:var(--radius);background:rgba(245,158,11,.15);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:1.3rem;"><i class="ri-store-2-line"></i></div>
+        <div>
+          <h3 class="modal-title" id="bd-name">Branch Name</h3>
+          <div style="font-size:.78rem;color:var(--text-3);margin-top:2px;" id="bd-address">—</div>
+        </div>
+      </div>
+      <button class="modal-close" onclick="closeModal('branch-detail-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;">
+        <div class="stat-card s-accent" style="padding:14px;"><div class="stat-icon s-accent" style="width:34px;height:34px;font-size:1rem;margin-bottom:8px;"><i class="ri-team-line"></i></div><div class="stat-value" style="font-size:1.3rem;" id="bd-cashier-count">0</div><div class="stat-label">Cashiers</div></div>
+        <div class="stat-card s-primary" style="padding:14px;"><div class="stat-icon s-primary" style="width:34px;height:34px;font-size:1rem;margin-bottom:8px;"><i class="ri-shield-user-line"></i></div><div class="stat-value" style="font-size:1.3rem;" id="bd-admin-count">0</div><div class="stat-label">Admins</div></div>
+        <div class="stat-card s-success" style="padding:14px;"><div class="stat-icon s-success" style="width:34px;height:34px;font-size:1rem;margin-bottom:8px;"><i class="ri-phone-line"></i></div><div class="stat-value" style="font-size:.9rem;font-weight:600;" id="bd-contact">—</div><div class="stat-label">Contact</div></div>
+        <div class="stat-card s-danger" style="padding:14px;"><div class="stat-icon s-danger" style="width:34px;height:34px;font-size:1rem;margin-bottom:8px;"><i class="ri-calendar-line"></i></div><div class="stat-value" style="font-size:.85rem;font-weight:600;" id="bd-created">—</div><div class="stat-label">Created</div></div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div style="font-size:.9rem;font-weight:700;"><i class="ri-team-line" style="color:var(--primary);"></i> Branch Users</div>
+        <button class="btn btn-primary btn-sm" onclick="openAddUserModal()"><i class="ri-user-add-line"></i> Add User</button>
+      </div>
+      <div class="user-tabs">
+        <button class="user-tab-btn active" id="tab-btn-cashiers" onclick="switchUserTab('cashiers',this)">
+          🛒 Cashiers <span id="tab-cashier-count" class="badge badge-info" style="font-size:.65rem;margin-left:4px;">0</span>
+        </button>
+        <button class="user-tab-btn" id="tab-btn-admins" onclick="switchUserTab('admins',this)">
+          📦 Admins <span id="tab-admin-count" class="badge badge-warning" style="font-size:.65rem;margin-left:4px;">0</span>
+        </button>
+      </div>
+      <div class="user-tab-content active" id="tab-cashiers">
+        <div id="cashiers-list"><div class="empty-state" style="padding:30px;"><i class="ri-shopping-cart-line"></i><p>No cashiers in this branch</p></div></div>
+      </div>
+      <div class="user-tab-content" id="tab-admins">
+        <div id="admins-list"><div class="empty-state" style="padding:30px;"><i class="ri-shield-user-line"></i><p>No admins in this branch</p></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ADD USER TO BRANCH MODAL -->
+<div class="modal-overlay" id="add-user-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 class="modal-title">Add User to Branch</h3>
+      <button class="modal-close" onclick="closeModal('add-user-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2);border-radius:var(--radius);padding:10px 14px;font-size:.8rem;color:#FDE68A;margin-bottom:16px;display:flex;gap:8px;align-items:center;">
+        <i class="ri-store-2-line"></i> Branch: <strong id="au-branch-name">—</strong>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Role *</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="role-pick selected" data-role="cashier" onclick="pickRole(this)">
+            <i class="ri-shopping-cart-2-line" style="font-size:1.3rem;display:block;margin-bottom:5px;color:var(--primary);"></i>
+            <span style="font-size:.8rem;font-weight:700;">Cashier</span>
+            <div style="font-size:.68rem;color:var(--text-3);margin-top:2px;">POS &amp; Sales only</div>
+          </div>
+          <div class="role-pick" data-role="admin" onclick="pickRole(this)">
+            <i class="ri-stack-line" style="font-size:1.3rem;display:block;margin-bottom:5px;color:var(--text-3);"></i>
+            <span style="font-size:.8rem;font-weight:700;">Admin</span>
+            <div style="font-size:.68rem;color:var(--text-3);margin-top:2px;">Inventory only</div>
+          </div>
+        </div>
+      </div>
+      <div class="form-group"><label class="form-label">Full Name *</label><input type="text" id="au-name" class="form-control" placeholder="e.g. Maria Santos" autocomplete="off"/></div>
+      <div class="form-group"><label class="form-label">Email Address *</label><input type="email" id="au-email" class="form-control" placeholder="e.g. maria@sterleigh.com" autocomplete="off"/></div>
+      <div class="form-group">
+        <label class="form-label">Password *</label>
+        <div style="position:relative;">
+          <input type="password" id="au-password" class="form-control" placeholder="Min. 8 characters" style="padding-right:40px;" autocomplete="new-password"/>
+          <i class="ri-eye-off-line" id="au-pw-toggle" onclick="toggleAuPw()" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--text-3);cursor:pointer;font-size:1rem;"></i>
+        </div>
+      </div>
+      <div id="au-error" style="display:none;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.25);border-radius:var(--radius);padding:10px 14px;font-size:.82rem;color:#FCA5A5;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('add-user-modal')">Cancel</button>
+      <button class="btn btn-primary" id="au-submit-btn" onclick="submitAddUser()">
+        <i class="ri-user-add-line"></i> <span id="au-submit-text">Create Account</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="../../js/config.js"></script>
+<script src="../../js/auth.js"></script>
+<script src="../../js/db.js"></script>
+<script src="../../js/utils.js"></script>
+<script src="superadmin.js"></script>
+</body>
+</html>

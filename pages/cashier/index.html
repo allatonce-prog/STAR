@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>STERLEIGH POS — Cashier</title>
+  <link rel="manifest" href="../../manifest.json"/>
+  <meta name="theme-color" content="#F59E0B"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"/>
+  <link rel="stylesheet" href="../../css/main.css"/>
+  <style>
+    /* ---- Cashier-specific layout ---- */
+    body { overflow: hidden; }
+    .cashier-layout { display:flex; height:100vh; }
+
+    /* Products panel */
+    .products-panel { flex:1; display:flex; flex-direction:column; overflow:hidden; background:var(--bg-800); }
+    .products-topbar { padding:16px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--bg-900); }
+    .products-topbar .brand { display:flex; align-items:center; gap:10px; }
+    .brand-mark { width:36px; height:36px; background:var(--primary); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:1rem; font-weight:900; color:#0A0F1E; }
+
+    .category-bar { display:flex; gap:8px; padding:12px 16px; border-bottom:1px solid var(--border); overflow-x:auto; background:var(--bg-900); }
+    .category-bar::-webkit-scrollbar { height:0; }
+    .cat-btn { padding:7px 16px; border-radius:100px; font-size:.78rem; font-weight:600; cursor:pointer; border:1px solid var(--border); color:var(--text-2); background:transparent; transition:var(--trans); white-space:nowrap; }
+    .cat-btn:hover { background:var(--bg-500); color:var(--text-1); }
+    .cat-btn.active { background:var(--primary); color:#0A0F1E; border-color:var(--primary); }
+
+    .products-grid-wrap { flex:1; overflow-y:auto; padding:16px; }
+    .products-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px; }
+    .product-card {
+      background:var(--bg-600); border:1px solid var(--border); border-radius:var(--radius-m);
+      padding:16px; cursor:pointer; transition:var(--trans-slow); position:relative;
+    }
+    .product-card:hover { border-color:var(--primary); transform:translateY(-2px); box-shadow:0 8px 20px rgba(0,0,0,.3); }
+    .product-card.out-of-stock { opacity:.5; cursor:not-allowed; }
+    .product-card.out-of-stock:hover { transform:none; border-color:var(--border); }
+    .product-category { font-size:.65rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--primary); margin-bottom:6px; }
+    .product-name { font-size:.88rem; font-weight:600; color:var(--text-1); margin-bottom:8px; line-height:1.3; }
+    .product-price { font-size:1.1rem; font-weight:800; color:var(--primary); }
+    .product-stock { font-size:.7rem; color:var(--text-3); margin-top:4px; }
+    .product-stock.low { color:var(--danger); }
+    .out-badge { position:absolute; top:8px; right:8px; background:var(--danger); color:#fff; font-size:.62rem; font-weight:700; padding:2px 7px; border-radius:100px; }
+
+    /* Cart panel */
+    .cart-panel { width:360px; background:var(--bg-900); border-left:1px solid var(--border); display:flex; flex-direction:column; }
+    .cart-header { padding:16px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+    .cart-header h3 { font-size:1rem; font-weight:700; }
+    .cart-count { background:var(--primary); color:#0A0F1E; font-size:.7rem; font-weight:800; padding:2px 8px; border-radius:100px; }
+    .cart-items { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
+    .cart-item { background:var(--bg-700); border:1px solid var(--border); border-radius:var(--radius); padding:12px; display:flex; align-items:center; gap:10px; }
+    .ci-info { flex:1; min-width:0; }
+    .ci-name { font-size:.82rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ci-price { font-size:.75rem; color:var(--text-2); }
+    .ci-controls { display:flex; align-items:center; gap:6px; }
+    .qty-btn { width:26px; height:26px; border-radius:6px; background:var(--bg-500); border:1px solid var(--border); color:var(--text-1); font-size:.9rem; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:var(--trans); }
+    .qty-btn:hover { background:var(--primary); color:#0A0F1E; border-color:var(--primary); }
+    .qty-num { font-size:.88rem; font-weight:700; min-width:24px; text-align:center; }
+    .ci-remove { color:var(--text-3); cursor:pointer; padding:4px; border-radius:4px; transition:var(--trans); }
+    .ci-remove:hover { color:var(--danger); background:rgba(239,68,68,.1); }
+
+    .cart-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--text-3); gap:12px; }
+    .cart-empty i { font-size:2.5rem; opacity:.4; }
+    .cart-empty p { font-size:.85rem; }
+
+    .cart-summary { padding:16px; border-top:1px solid var(--border); background:var(--bg-800); }
+    .summary-row { display:flex; justify-content:space-between; align-items:center; padding:5px 0; }
+    .summary-label { font-size:.82rem; color:var(--text-2); }
+    .summary-value { font-size:.88rem; font-weight:600; }
+    .summary-total { border-top:1px solid var(--border); margin-top:8px; padding-top:12px; }
+    .summary-total .summary-label { font-size:1rem; font-weight:700; color:var(--text-1); }
+    .summary-total .summary-value { font-size:1.3rem; font-weight:800; color:var(--primary); }
+    .discount-row input { background:var(--bg-700); border:1px solid var(--border); border-radius:6px; padding:4px 8px; color:var(--text-1); font-size:.82rem; width:70px; text-align:right; outline:none; }
+    .btn-checkout { width:100%; padding:14px; margin-top:14px; border-radius:var(--radius); background:var(--primary); color:#0A0F1E; font-size:1rem; font-weight:700; border:none; cursor:pointer; transition:var(--trans); display:flex; align-items:center; justify-content:center; gap:8px; }
+    .btn-checkout:hover { background:var(--primary-dark); box-shadow:0 0 25px var(--primary-glow); }
+    .btn-checkout:disabled { opacity:.45; cursor:not-allowed; }
+    .btn-void { width:100%; padding:10px; margin-top:8px; border-radius:var(--radius); background:transparent; color:var(--danger); font-size:.85rem; font-weight:600; border:1px solid rgba(239,68,68,.3); cursor:pointer; transition:var(--trans); }
+    .btn-void:hover { background:rgba(239,68,68,.1); }
+
+    /* Payment modal */
+    .payment-modal { max-width:420px; }
+    .payment-methods { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; }
+    .pay-method { padding:14px; border-radius:var(--radius); border:2px solid var(--border); text-align:center; cursor:pointer; transition:var(--trans); }
+    .pay-method:hover { border-color:var(--primary); }
+    .pay-method.selected { border-color:var(--primary); background:rgba(245,158,11,.1); }
+    .pay-method i { font-size:1.4rem; display:block; margin-bottom:6px; color:var(--primary); }
+    .pay-method span { font-size:.78rem; font-weight:600; }
+    .change-box { background:var(--bg-700); border-radius:var(--radius); padding:16px; text-align:center; margin-top:12px; display:none; }
+    .change-box .label { font-size:.78rem; color:var(--text-2); margin-bottom:4px; }
+    .change-box .amount { font-size:1.6rem; font-weight:800; color:var(--success); }
+
+    /* Receipt modal */
+    .receipt { background:#fff; color:#111; border-radius:8px; padding:24px; font-family:'Courier New',monospace; font-size:.8rem; }
+    .receipt-header { text-align:center; border-bottom:2px dashed #ccc; padding-bottom:12px; margin-bottom:12px; }
+    .receipt-header h2 { font-size:1rem; font-weight:900; }
+    .receipt-header p { font-size:.72rem; color:#666; }
+    .receipt-row { display:flex; justify-content:space-between; padding:2px 0; }
+    .receipt-divider { border:none; border-top:1px dashed #ccc; margin:10px 0; }
+    .receipt-total { font-weight:900; font-size:.9rem; }
+    .receipt-footer { text-align:center; margin-top:12px; font-size:.7rem; color:#666; }
+  </style>
+</head>
+<body>
+
+<div class="cashier-layout">
+
+  <!-- Products Panel -->
+  <div class="products-panel">
+    <div class="products-topbar">
+      <div class="brand">
+        <div class="brand-mark">⚡</div>
+        <div>
+          <div style="font-size:.85rem;font-weight:800;">STERLEIGH POS</div>
+          <div style="font-size:.65rem;color:var(--text-3);" id="branch-name">Loading branch…</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="search-box">
+          <i class="ri-search-line"></i>
+          <input type="text" id="product-search" placeholder="Search products…" style="width:180px;"/>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="AuthService.logout()">
+          <i class="ri-logout-box-line"></i> Logout
+        </button>
+      </div>
+    </div>
+
+    <!-- Category tabs -->
+    <div class="category-bar" id="category-bar">
+      <button class="cat-btn active" data-cat="ALL" id="cat-ALL">All Products</button>
+    </div>
+
+    <!-- Product Grid -->
+    <div class="products-grid-wrap">
+      <div class="products-grid" id="products-grid">
+        <div class="empty-state"><i class="ri-loader-4-line"></i><p>Loading products…</p></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cart Panel -->
+  <div class="cart-panel">
+    <div class="cart-header">
+      <h3><i class="ri-shopping-cart-2-line"></i> Cart</h3>
+      <span class="cart-count" id="cart-count">0 items</span>
+    </div>
+
+    <div id="cart-body">
+      <div class="cart-empty" id="cart-empty">
+        <i class="ri-shopping-bag-3-line"></i>
+        <p>No items yet. Click a product to add.</p>
+      </div>
+      <div class="cart-items" id="cart-items" style="display:none;"></div>
+    </div>
+
+    <div class="cart-summary">
+      <div class="summary-row">
+        <span class="summary-label">Subtotal</span>
+        <span class="summary-value" id="subtotal">₱0.00</span>
+      </div>
+      <div class="summary-row discount-row">
+        <span class="summary-label">Discount</span>
+        <input type="number" id="discount-input" placeholder="0" min="0" oninput="updateTotals()"/>
+      </div>
+      <div class="summary-row summary-total">
+        <span class="summary-label">TOTAL</span>
+        <span class="summary-value" id="total-amount">₱0.00</span>
+      </div>
+      <button class="btn-checkout" id="btn-checkout" disabled onclick="openPayment()">
+        <i class="ri-cash-line"></i> Checkout
+      </button>
+      <button class="btn-void" id="btn-void" onclick="voidCart()">
+        <i class="ri-delete-bin-line"></i> Void Cart
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- Payment Modal -->
+<div class="modal-overlay" id="payment-modal">
+  <div class="modal payment-modal">
+    <div class="modal-header">
+      <h3 class="modal-title"><i class="ri-cash-line"></i> Payment</h3>
+      <button class="modal-close" onclick="closeModal('payment-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="payment-methods">
+        <div class="pay-method selected" data-method="Cash" onclick="selectPayMethod(this)"><i class="ri-money-dollar-box-line"></i><span>Cash</span></div>
+        <div class="pay-method" data-method="GCash" onclick="selectPayMethod(this)"><i class="ri-smartphone-line"></i><span>GCash</span></div>
+        <div class="pay-method" data-method="Card" onclick="selectPayMethod(this)"><i class="ri-bank-card-line"></i><span>Card</span></div>
+        <div class="pay-method" data-method="Credit" onclick="selectPayMethod(this)"><i class="ri-file-list-3-line"></i><span>Credit</span></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Total Amount Due</label>
+        <div style="font-size:1.8rem;font-weight:900;color:var(--primary);" id="pay-total"></div>
+      </div>
+      <div class="form-group" id="cash-tendered-group">
+        <label class="form-label">Cash Tendered</label>
+        <input type="number" id="cash-tendered" class="form-control" placeholder="0.00" oninput="calcChange()" min="0"/>
+      </div>
+      <div class="change-box" id="change-box">
+        <div class="label">Change</div>
+        <div class="amount" id="change-amount">₱0.00</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('payment-modal')">Cancel</button>
+      <button class="btn btn-success" id="btn-confirm-pay" onclick="confirmPayment()">
+        <i class="ri-checkbox-circle-line"></i> Confirm Payment
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Receipt Modal -->
+<div class="modal-overlay" id="receipt-modal">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Receipt</h3>
+      <button class="modal-close" onclick="newTransaction()"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="receipt" id="receipt-content"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="window.print()"><i class="ri-printer-line"></i> Print</button>
+      <button class="btn btn-primary" onclick="newTransaction()"><i class="ri-add-line"></i> New Transaction</button>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase + Scripts -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="../../js/config.js"></script>
+<script src="../../js/auth.js"></script>
+<script src="../../js/db.js"></script>
+<script src="../../js/utils.js"></script>
+<script src="cashier.js"></script>
+</body>
+</html>

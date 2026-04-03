@@ -1,0 +1,125 @@
+// ============================================================
+// STERLEIGH POS - Firestore Database Service Layer
+// ============================================================
+const DB = {
+
+  // ---- PRODUCTS ----
+  async getProducts(superAdminId) {
+    const s = await db.collection(APP.col.products)
+      .where('superAdminId','==',superAdminId).where('isActive','==',true).get();
+    return s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name));
+  },
+  async addProduct(data) {
+    return db.collection(APP.col.products).add({...data,isActive:true,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+  async updateProduct(id, data) {
+    return db.collection(APP.col.products).doc(id)
+      .update({...data, updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+  async deleteProduct(id) {
+    return db.collection(APP.col.products).doc(id)
+      .update({isActive:false, updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+
+  // ---- CATEGORIES ----
+  async getCategories(superAdminId) {
+    const s = await db.collection(APP.col.categories)
+      .where('superAdminId','==',superAdminId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.name.localeCompare(b.name));
+  },
+  async addCategory(data) {
+    return db.collection(APP.col.categories).add({...data,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+
+  // ---- INVENTORY ----
+  async getInventory(branchId) {
+    const s = await db.collection(APP.col.inventory).where('branchId','==',branchId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()}));
+  },
+  async getInventoryItem(productId, branchId) {
+    const s = await db.collection(APP.col.inventory)
+      .where('productId','==',productId).where('branchId','==',branchId).limit(1).get();
+    return s.empty ? null : {id:s.docs[0].id,...s.docs[0].data()};
+  },
+  async updateStock(productId, branchId, delta) {
+    const existing = await this.getInventoryItem(productId, branchId);
+    const ref = db.collection(APP.col.inventory);
+    if (existing) {
+      const newQty = Math.max(0, existing.quantity + delta);
+      await ref.doc(existing.id).update({quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+      return newQty;
+    } else {
+      const qty = Math.max(0, delta);
+      await ref.add({productId,branchId,quantity:qty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+      return qty;
+    }
+  },
+
+  // ---- STOCK MOVEMENTS ----
+  async addMovement(data) {
+    return db.collection(APP.col.stockMovements).add({...data,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+  async getMovements(branchId, limit=100) {
+    const s = await db.collection(APP.col.stockMovements)
+      .where('branchId','==',branchId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()}))
+      .sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; })
+      .slice(0, limit);
+  },
+
+  // ---- TRANSACTIONS ----
+  async addTransaction(data) {
+    const r = await db.collection(APP.col.transactions).add({...data,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    return r.id;
+  },
+  async getTransactions(branchId, start, end) {
+    const s = await db.collection(APP.col.transactions).where('branchId','==',branchId).get();
+    let results = s.docs.map(d=>({id:d.id,...d.data()}));
+    if (start) results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms >= start.getTime(); });
+    if (end)   results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms <= end.getTime(); });
+    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; });
+  },
+  async getAllTransactions(superAdminId, start, end) {
+    const branches = await this.getBranches(superAdminId);
+    if (!branches.length) return [];
+    const ids = branches.map(b=>b.id).slice(0,10);
+    const s = await db.collection(APP.col.transactions).where('branchId','in',ids).get();
+    let results = s.docs.map(d=>({id:d.id,...d.data()}));
+    if (start) results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms >= start.getTime(); });
+    if (end)   results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms <= end.getTime(); });
+    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; });
+  },
+
+  // ---- BRANCHES ----
+  async getBranches(superAdminId) {
+    const s = await db.collection(APP.col.branches)
+      .where('superAdminId','==',superAdminId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()}))
+      .filter(b=>b.isActive!==false)
+      .sort((a,b)=>a.name.localeCompare(b.name));
+  },
+  async addBranch(data) {
+    return db.collection(APP.col.branches).add({...data,isActive:true,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  },
+  async updateBranch(id, data) {
+    return db.collection(APP.col.branches).doc(id).update(data);
+  },
+
+  // ---- USERS ----
+  async getUsers(superAdminId) {
+    const s = await db.collection(APP.col.users).where('superAdminId','==',superAdminId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()}));
+  },
+  async updateUser(id, data) {
+    return db.collection(APP.col.users).doc(id).update(data);
+  },
+  async createUserDoc(uid, data) {
+    return db.collection(APP.col.users).doc(uid).set(data);
+  }
+};
