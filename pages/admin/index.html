@@ -6,7 +6,7 @@
   <link rel="manifest" href="../../manifest.json"/>
   <meta name="theme-color" content="#F59E0B"/>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css"/>
-  <link rel="stylesheet" href="../../css/main.css"/>
+  <link rel="stylesheet" href="../../css/main.css?v=1775191543786"/>
   <style>
     .stock-indicator { display:flex; align-items:center; gap:8px; }
     .stock-bar { flex:1; height:6px; background:var(--bg-500); border-radius:100px; overflow:hidden; max-width:80px; }
@@ -39,6 +39,7 @@
       <div class="nav-item active" id="nav-stock" onclick="showTab('stock')"><i class="ri-stack-line"></i> Current Stock</div>
       <div class="nav-item" id="nav-stockin"  onclick="showTab('stockin')"><i class="ri-arrow-down-circle-line"></i> Stock In</div>
       <div class="nav-item" id="nav-stockout" onclick="showTab('stockout')"><i class="ri-arrow-up-circle-line"></i> Stock Out</div>
+      <div class="nav-item" id="nav-bodega"   onclick="showTab('bodega')"><i class="ri-government-line"></i> Bodega Availability</div>
       <div class="nav-item" id="nav-history"  onclick="showTab('history')"><i class="ri-history-line"></i> Movement History</div>
     </div>
     <div class="sidebar-footer">
@@ -163,6 +164,19 @@
           </div>
         </div>
       </div>
+ 
+      <!-- Tab: Bodega Availability -->
+      <div class="tab-content" id="tab-bodega">
+        <div class="page-header" style="margin-bottom:12px;">
+          <div><h2 style="font-size:1.1rem;color:var(--text-1);font-weight:700;">Central Bodega Stocks</h2><p style="font-size:.78rem;color:var(--text-3);margin-top:2px;">View what items are available in the main warehouse for restock.</p></div>
+        </div>
+        <div class="card">
+          <div class="table-wrap"><table>
+            <thead><tr><th>SKU</th><th>Product Name</th><th>Bodega Qty</th><th>Category</th><th>Unit</th></tr></thead>
+            <tbody id="bodega-table-body"><tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Checking Bodega inventory…</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
 
       <!-- Tab: Movement History -->
       <div class="tab-content" id="tab-history">
@@ -190,10 +204,10 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
-<script src="../../js/config.js"></script>
-<script src="../../js/auth.js"></script>
-<script src="../../js/db.js"></script>
-<script src="../../js/utils.js"></script>
-<script src="admin.js"></script>
+<script src="../../js/config.js?v=1775191543786"></script>
+<script src="../../js/auth.js?v=1775191543786"></script>
+<script src="../../js/db.js?v=1775191543786"></script>
+<script src="../../js/utils.js?v=1775191543786"></script>
+<script src="admin.js?v=1775191543786"></script>
 </body>
 </html>

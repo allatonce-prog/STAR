@@ -87,6 +87,14 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // ---- Bodega Inventory ----
+    match /bodegaInventory/{itemId} {
+      allow read:   if isSignedIn();
+      allow create: if isSuperAdmin();
+      allow update: if isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
     // ---- Categories ----
     match /categories/{catId} {
       allow read:   if isSignedIn();

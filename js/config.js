@@ -29,6 +29,7 @@ const APP = {
     inventory:      "inventory",
     transactions:   "transactions",
     stockMovements: "stockMovements",
-    categories:     "categories"
+    categories:     "categories",
+    bodegaInventory: "bodegaInventory"
   }
 };

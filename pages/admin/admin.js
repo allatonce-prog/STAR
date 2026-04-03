@@ -1,7 +1,7 @@
 // ============================================================
 // STERLEIGH POS — Admin Inventory Module
 // ============================================================
-let userData, allProducts = [], inventory = {}, movements = [];
+let userData, allProducts = [], inventory = {}, bodegaInventory = [], movements = [];
 let currentTab = 'stock';
 let searchQuery = '';
 
@@ -21,7 +21,10 @@ async function init() {
 async function loadData() {
   Utils.loading(true);
   try {
-    allProducts = await DB.getProducts(userData.superAdminId);
+    [allProducts, bodegaInventory] = await Promise.all([
+      DB.getProducts(userData.superAdminId),
+      DB.getBodegaInventory(userData.superAdminId)
+    ]);
     const invItems = await DB.getInventory(userData.branchId);
     inventory = {};
     invItems.forEach(i => { inventory[i.productId] = i.quantity; });
@@ -32,6 +35,7 @@ async function loadData() {
     updateStats();
     renderStockTable();
     renderHistory();
+    renderBodegaTable();
   } catch (err) {
     console.error(err);
     Utils.toast('Failed to load data', 'error');
@@ -39,8 +43,8 @@ async function loadData() {
 }
 
 // ---- Tab navigation ----
-const tabTitles = { stock:'Current Stock', stockin:'Stock In', stockout:'Stock Out', history:'Movement History' };
-const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'' };
+const tabTitles = { stock:'Current Stock', stockin:'Stock In', stockout:'Stock Out', history:'Movement History', bodega:'Bodega Availability' };
+const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'', bodega:'' };
 
 function showTab(tab) {
   currentTab = tab;
@@ -76,7 +80,7 @@ function populateCategoryFilter() {
 }
 
 function applyFilters() { renderStockTable(); }
-function handleSearch(val) { searchQuery = val; renderStockTable(); }
+function handleSearch(val) { searchQuery = val; if (currentTab==='stock') renderStockTable(); if (currentTab==='bodega') renderBodegaTable(); }
 
 function renderStockTable() {
   const catFilter = document.getElementById('category-filter').value;
@@ -124,6 +128,27 @@ function renderStockTable() {
   }).join('');
 }
 
+// ---- Bodega table ----
+function renderBodegaTable() {
+  let list = allProducts;
+  if (searchQuery && currentTab==='bodega') list = list.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.sku||'').toLowerCase().includes(searchQuery.toLowerCase()));
+  
+  const tbody = document.getElementById('bodega-table-body');
+  if (!list.length) { tbody.innerHTML=`<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No products available</td></tr>`; return; }
+  
+  tbody.innerHTML = list.map(p => {
+    const bItem = bodegaInventory.find(bi => bi.productId === p.id);
+    const qty = bItem ? bItem.quantity : 0;
+    return `<tr>
+      <td><span style="font-size:.72rem;font-family:monospace;color:var(--text-3);">${p.sku||'—'}</span></td>
+      <td><div style="font-weight:600;">${p.name}</div></td>
+      <td><strong style="color:${qty>0?'var(--success)':'var(--danger)'};font-size:1.05rem;">${qty}</strong></td>
+      <td><span class="badge badge-ghost">${p.category||'—'}</span></td>
+      <td>${p.unit||'pcs'}</td>
+    </tr>`;
+  }).join('');
+}
+
 // ---- Product dropdowns ----
 function populateProductDropdowns() {
   const opts = allProducts.map(p => `<option value="${p.id}">${p.name} (Stock: ${inventory[p.id]||0} ${p.unit||'pcs'})</option>`).join('');
@@ -140,16 +165,8 @@ function fillProductInfo(prefix) {
   cur.value = `${qty} ${p?.unit||'pcs'}`;
 }
 
-function quickStockIn(productId) {
-  showTab('stockin');
-  document.getElementById('si-product').value = productId;
-  fillProductInfo('si');
-}
-function quickStockOut(productId) {
-  showTab('stockout');
-  document.getElementById('so-product').value = productId;
-  fillProductInfo('so');
-}
+function quickStockIn(productId) { showTab('stockin'); document.getElementById('si-product').value = productId; fillProductInfo('si'); }
+function quickStockOut(productId) { showTab('stockout'); document.getElementById('so-product').value = productId; fillProductInfo('so'); }
 
 // ---- Stock In submit ----
 async function submitStockIn() {
@@ -219,7 +236,7 @@ function renderHistory() {
   </tr>`).join('');
 }
 
-// ---- Modal helpers (for quick stock buttons) ----
+// ---- Modal helpers ----
 function openStockInModal() { showTab('stockin'); }
 function openStockOutModal() { showTab('stockout'); }
 

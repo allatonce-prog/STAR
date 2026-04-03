@@ -71,6 +71,56 @@ const DB = {
       .slice(0, limit);
   },
 
+  // ---- BODEGA (CENTRAL WAREHOUSE) ----
+  async getBodegaInventory(superAdminId) {
+    const s = await db.collection(APP.col.bodegaInventory).where('superAdminId','==',superAdminId).get();
+    return s.docs.map(d=>({id:d.id,...d.data()}));
+  },
+  async getBodegaItem(productId, superAdminId) {
+    const s = await db.collection(APP.col.bodegaInventory)
+      .where('productId','==',productId).where('superAdminId','==',superAdminId).limit(1).get();
+    return s.empty ? null : {id:s.docs[0].id,...s.docs[0].data()};
+  },
+  async updateBodegaStock(productId, superAdminId, delta, type='RECEPTION', reference='') {
+    const existing = await this.getBodegaItem(productId, superAdminId);
+    const ref = db.collection(APP.col.bodegaInventory);
+    let newQty;
+    if (existing) {
+      newQty = Math.max(0, existing.quantity + delta);
+      await ref.doc(existing.id).update({quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+    } else {
+      newQty = Math.max(0, delta);
+      await ref.add({productId,superAdminId,quantity:newQty,lastUpdated:firebase.firestore.FieldValue.serverTimestamp()});
+    }
+    // Log movement
+    await this.addMovement({
+      productId, superAdminId, quantity:Math.abs(delta), 
+      type, reference, from:'SUPPLIER', to:'BODEGA',
+      branchId: 'BODEGA' // Special marker for central warehouse movements
+    });
+    return newQty;
+  },
+  async transferStockToBranch(productId, branchId, superAdminId, quantity, branchName='') {
+    // 1. Reduce from bodega
+    const bodegaItem = await this.getBodegaItem(productId, superAdminId);
+    if (!bodegaItem || bodegaItem.quantity < quantity) throw new Error('Insufficient stock in Bodega');
+    
+    await db.collection(APP.col.bodegaInventory).doc(bodegaItem.id).update({
+      quantity: bodegaItem.quantity - quantity,
+      lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    // 2. Add to branch
+    await this.updateStock(productId, branchId, quantity);
+
+    // 3. Log movement
+    await this.addMovement({
+      productId, superAdminId, quantity, 
+      type:'TRANSFER', from:'BODEGA', to:branchId, toName:branchName,
+      branchId: branchId // Log so branch admin sees it too
+    });
+  },
+
   // ---- TRANSACTIONS ----
   async addTransaction(data) {
     const r = await db.collection(APP.col.transactions).add({...data,
