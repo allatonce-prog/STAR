@@ -91,15 +91,18 @@ async function loadDashboard() {
   Utils.loading(true);
   try {
     const { start: tStart, end: tEnd } = Utils.dateRange('today');
-    const todayAllTxns = await DB.getAllTransactions(userData.id, tStart, tEnd);
+    const result = await DB.getAllTransactions(userData.id, tStart, tEnd);
+    const todayAllTxns = result.data || [];
     const totalToday = todayAllTxns.reduce((s,t) => s + (t.total||0), 0);
     
     // Monthly stats for Net Profit
     const { start: mStart } = Utils.dateRange('month');
-    const [monthTxns, monthExpenses] = await Promise.all([
+    const [monthResult, expResult] = await Promise.all([
         DB.getAllTransactions(userData.id, mStart, new Date()),
         DB.getExpenses(userData.id, mStart, new Date())
     ]);
+    const monthTxns = monthResult.data || [];
+    const monthExpenses = expResult.data || [];
 
     const grossSalesMonth = monthTxns.reduce((s,t) => s + (t.total||0), 0);
     const cogsMonth = monthTxns.reduce((s,t) => {
@@ -119,10 +122,11 @@ async function loadDashboard() {
     if (tbody) {
       // For performance, show current month sales per branch
       const { start: mStart } = Utils.dateRange('month');
-      const monthTxns = await DB.getAllTransactions(userData.id, mStart, new Date());
+      const monthResult2 = await DB.getAllTransactions(userData.id, mStart, new Date());
+      const monthTxns2 = monthResult2.data || [];
       
       tbody.innerHTML = branches.length ? branches.map(b => {
-        const bMonth = monthTxns.filter(t => t.branchId === b.id);
+        const bMonth = monthTxns2.filter(t => t.branchId === b.id);
         const bSales = bMonth.reduce((s,t) => s + (t.total||0), 0);
         return `
           <tr>
@@ -134,7 +138,7 @@ async function loadDashboard() {
       }).join('') : `<tr><td colspan="4" style="text-align:center;padding:30px;color:var(--text-3);">No branches yet</td></tr>`;
       
       // Also render top products from month data
-      renderTopProducts(monthTxns);
+      renderTopProducts(monthTxns2);
     }
 
     await loadSalesChart('week', document.querySelector('.period-btn.active'));
@@ -283,7 +287,8 @@ async function loadSalesChart(period, btn) {
   startObj.setHours(0,0,0,0);
   
   try {
-    const txns = await DB.getAllTransactions(userData.id, startObj, new Date());
+    const result = await DB.getAllTransactions(userData.id, startObj, new Date());
+    const txns = result.data || [];
     
     const dailyMap = {};
     txns.forEach(t => {
