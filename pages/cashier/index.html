@@ -126,20 +126,16 @@
   <div class="products-panel">
     <div class="products-topbar">
       <div class="brand">
-        <div class="brand-mark">⚡</div>
-        <div>
-          <div style="font-size:.85rem;font-weight:800;">STERLEIGH POS</div>
-          <div style="font-size:.65rem;color:var(--text-3);" id="branch-name">Loading branch…</div>
-        </div>
+        <div class="brand-mark">S</div>
+        <div style="font-weight:700;letter-spacing:-.02em;">STERLEIGH POS <span id="branch-name" style="font-size:.65rem;color:var(--primary);margin-left:4px;"></span></div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <div class="search-box">
-          <i class="ri-search-line"></i>
-          <input type="text" id="product-search" placeholder="Search products…" style="width:180px;"/>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <div style="position:relative;flex:1;min-width:200px;">
+          <i class="ri-search-line" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);"></i>
+          <input type="text" id="product-search" class="form-control" placeholder="Search (F1)..." style="padding-left:36px;height:40px;"/>
         </div>
-        <button class="btn btn-ghost btn-sm" onclick="AuthService.logout()">
-          <i class="ri-logout-box-line"></i> Logout
-        </button>
+        <button class="btn btn-ghost" onclick="openHistoryModal()"><i class="ri-history-line"></i> History</button>
+        <button class="btn btn-danger btn-sm" onclick="AuthService.logout()"><i class="ri-logout-box-r-line"></i></button>
       </div>
     </div>
 
@@ -231,19 +227,41 @@
   </div>
 </div>
 
-<!-- Receipt Modal -->
-<div class="modal-overlay" id="receipt-modal">
-  <div class="modal" style="max-width:400px;">
+<!-- History Modal -->
+<div class="modal-overlay" id="history-modal">
+  <div class="modal" style="max-width:700px;top:10%;">
     <div class="modal-header">
-      <h3 class="modal-title">Receipt</h3>
-      <button class="modal-close" onclick="newTransaction()"><i class="ri-close-line"></i></button>
+      <h3 class="modal-title"><i class="ri-history-line"></i> Recent Transactions</h3>
+      <button class="modal-close" onclick="closeModal('history-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body" style="padding:0;">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ref No.</th><th>Time</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="history-table-body"></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<!-- Void Request Prompt Modal (Simple custom prompt) -->
+<div class="modal-overlay" id="void-prompt-modal">
+  <div class="modal" style="max-width:400px;top:20%;">
+    <div class="modal-header">
+      <h3 class="modal-title">Void Request</h3>
+      <button class="modal-close" onclick="closeModal('void-prompt-modal')"><i class="ri-close-line"></i></button>
     </div>
     <div class="modal-body">
-      <div class="receipt" id="receipt-content"></div>
+      <p style="font-size:.85rem;margin-bottom:12px;color:var(--text-3);">Are you sure you want to void <strong id="void-ref-display"></strong>? A request will be sent to the Branch Admin for approval.</p>
+      <div class="form-group">
+        <label class="form-label">Reason for Void</label>
+        <textarea id="void-reason" class="form-control" placeholder="Mistake in quantity, wrong product, etc." style="height:80px;"></textarea>
+      </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick="window.print()"><i class="ri-printer-line"></i> Print</button>
-      <button class="btn btn-primary" onclick="newTransaction()"><i class="ri-add-line"></i> New Transaction</button>
+      <button class="btn btn-ghost" onclick="closeModal('void-prompt-modal')">Cancel</button>
+      <button class="btn btn-danger" id="btn-submit-void" onclick="submitVoidRequest()">
+        Confirm Request
+      </button>
     </div>
   </div>
 </div>

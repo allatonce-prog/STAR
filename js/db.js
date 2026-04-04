@@ -66,29 +66,32 @@ const DB = {
     return db.collection(APP.col.stockMovements).add({...data,
       createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   },
-  async getMovements(branchId, start, end, limit=500) {
-    const s = await db.collection(APP.col.stockMovements)
-      .where('branchId','==',branchId).get();
-    let results = s.docs.map(d=>({id:d.id,...d.data()}));
+  async getMovements(branchId, start, end, limit=50, lastDoc=null) {
+    let q = db.collection(APP.col.stockMovements)
+      .where('branchId','==',branchId)
+      .orderBy('createdAt', 'desc');
     
-    if (start || end) {
-      const st = start ? start.getTime() : 0;
-      const et = end ? end.getTime() : 9999999999999;
-      results = results.filter(m => {
-        const ms = m.createdAt?.toMillis?.() || Date.now();
-        return ms >= st && ms <= et;
-      });
-    }
+    if (start) q = q.where('createdAt', '>=', firebase.firestore.Timestamp.fromDate(start));
+    if (end) q = q.where('createdAt', '<=', firebase.firestore.Timestamp.fromDate(end));
+    
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
 
-    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||Date.now(); const tb=b.createdAt?.toMillis?.()||Date.now(); return tb-ta; })
-      .slice(0, limit);
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
   },
-  async getAllMovements(superAdminId, limit=200) {
-    const s = await db.collection(APP.col.stockMovements)
-      .where('superAdminId','==',superAdminId).get();
-    return s.docs.map(d=>({id:d.id,...d.data()}))
-      .sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; })
-      .slice(0, limit);
+  async getAllMovements(superAdminId, limit=50, lastDoc=null) {
+    let q = db.collection(APP.col.stockMovements)
+      .where('superAdminId', '==', superAdminId)
+      .orderBy('createdAt', 'desc');
+    
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
+
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
   },
 
   // ---- BODEGA (CENTRAL WAREHOUSE) ----
@@ -148,53 +151,35 @@ const DB = {
       createdAt:firebase.firestore.FieldValue.serverTimestamp()});
     return r.id;
   },
-  async getTransactions(branchId, start, end) {
-    const s = await db.collection(APP.col.transactions).where('branchId','==',branchId).get();
-    let results = s.docs.map(d=>({id:d.id,...d.data()}));
-    if (start) results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms >= start.getTime(); });
-    if (end)   results = results.filter(t=>{ const ms=t.createdAt?.toMillis?.(); return ms && ms <= end.getTime(); });
-    return results.sort((a,b)=>{ const ta=a.createdAt?.toMillis?.()||0; const tb=b.createdAt?.toMillis?.()||0; return tb-ta; });
+  async getTransactions(branchId, start, end, limit=50, lastDoc=null) {
+    let q = db.collection(APP.col.transactions)
+      .where('branchId','==',branchId)
+      .orderBy('createdAt', 'desc');
+    
+    if (start) q = q.where('createdAt', '>=', firebase.firestore.Timestamp.fromDate(start));
+    if (end) q = q.where('createdAt', '<=', firebase.firestore.Timestamp.fromDate(end));
+    
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
+
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
   },
-  async getAllTransactions(superAdminId, start, end) {
-    const resultsMap = new Map();
+  async getAllTransactions(superAdminId, start, end, limit=50, lastDoc=null) {
+    let q = db.collection(APP.col.transactions)
+      .where('superAdminId', '==', superAdminId)
+      .orderBy('createdAt', 'desc');
     
-    // Attempt 1: Direct query by superAdminId
-    const s1 = await db.collection(APP.col.transactions).where('superAdminId','==',superAdminId).get();
-    s1.docs.forEach(d => resultsMap.set(d.id, {id:d.id, ...d.data()}));
+    if (start) q = q.where('createdAt', '>=', firebase.firestore.Timestamp.fromDate(start));
+    if (end) q = q.where('createdAt', '<=', firebase.firestore.Timestamp.fromDate(end));
     
-    // Attempt 2: Branch-based fallback/legacy
-    const branches = await this.getBranches(superAdminId);
-    if (branches.length) {
-      const branchIds = branches.map(b => b.id);
-      for (let i = 0; i < branchIds.length; i += 10) {
-        const ids = branchIds.slice(i, i + 10);
-        const s2 = await db.collection(APP.col.transactions).where('branchId','in',ids).get();
-        s2.docs.forEach(d => {
-          if (!resultsMap.has(d.id)) {
-            resultsMap.set(d.id, {id:d.id, ...d.data()});
-          }
-        });
-      }
-    }
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
 
-    let results = Array.from(resultsMap.values());
-
-    // Filter by date
-    if (start || end) {
-      const st = start ? start.getTime() : 0;
-      const et = end ? end.getTime() : 9999999999999;
-      results = results.filter(t => {
-        // Fallback: If createdAt is missing (e.g. fresh serverTimestamp), use Date.now() for filtering
-        const ms = t.createdAt?.toMillis?.() || Date.now();
-        return ms >= st && ms <= et;
-      });
-    }
-    
-    return results.sort((a,b)=>{ 
-      const ta=a.createdAt?.toMillis?.()||Date.now(); 
-      const tb=b.createdAt?.toMillis?.()||Date.now(); 
-      return tb-ta; 
-    });
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
   },
 
   // ---- BRANCHES ----
@@ -223,5 +208,88 @@ const DB = {
   },
   async createUserDoc(uid, data) {
     return db.collection(APP.col.users).doc(uid).set(data);
+  },
+
+  // ---- VOIDS ----
+  async createVoidRequest(data) {
+    return db.collection(APP.col.voidRequests).add({
+      ...data,
+      status: 'pending',
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  },
+  async getVoidRequests(branchId) {
+    const snap = await db.collection(APP.col.voidRequests)
+      .where('branchId', '==', branchId)
+      .where('status', '==', 'pending')
+      .get();
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => {
+        const ta = a.createdAt?.toMillis?.() || 0;
+        const tb = b.createdAt?.toMillis?.() || 0;
+        return tb - ta;
+      });
+  },
+  async updateVoidRequest(id, status, adminId, adminName) {
+    return db.collection(APP.col.voidRequests).doc(id).update({
+      status,
+      processedBy: adminId,
+      processedByName: adminName,
+      processedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  },
+  async updateTransaction(id, data) {
+    return db.collection(APP.col.transactions).doc(id).update(data);
+  },
+
+  // ---- EXPENSES ----
+  async getExpenses(superAdminId, start, end, limit=50, lastDoc=null, branchId=null) {
+    let q = db.collection(APP.col.expenses)
+      .where('superAdminId', '==', superAdminId)
+      .orderBy('date', 'desc');
+    
+    if (branchId) q = q.where('branchId', '==', branchId);
+    if (start) q = q.where('date', '>=', firebase.firestore.Timestamp.fromDate(start));
+    if (end) q = q.where('date', '<=', firebase.firestore.Timestamp.fromDate(end));
+    
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
+
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
+  },
+  async addExpense(data) {
+    return db.collection(APP.col.expenses).add({
+      ...data,
+      date: data.date ? firebase.firestore.Timestamp.fromDate(new Date(data.date)) : firebase.firestore.FieldValue.serverTimestamp(),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  },
+  async deleteExpense(id) {
+    return db.collection(APP.col.expenses).doc(id).delete();
+  },
+
+  // ---- AUDIT LOGS ----
+  async logAction(data) {
+    return db.collection(APP.col.auditLogs).add({
+      ...data,
+      timestamp: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  },
+  async getAuditLogs(superAdminId, start, end, limit=50, lastDoc=null) {
+    let q = db.collection(APP.col.auditLogs)
+      .where('superAdminId', '==', superAdminId)
+      .orderBy('timestamp', 'desc');
+    
+    if (start) q = q.where('timestamp', '>=', firebase.firestore.Timestamp.fromDate(start));
+    if (end) q = q.where('timestamp', '<=', firebase.firestore.Timestamp.fromDate(end));
+    
+    if (lastDoc) q = q.startAfter(lastDoc);
+    q = q.limit(limit);
+
+    const snap = await q.get();
+    const data = snap.docs.map(d=>({id:d.id,...d.data()}));
+    return { data, lastVisible: snap.docs[snap.docs.length-1] };
   }
 };

@@ -103,5 +103,29 @@ service cloud.firestore {
       allow update: if isSuperAdmin();
       allow delete: if isSuperAdmin();
     }
+
+    // ---- Void Requests ----
+    match /voidRequests/{voidId} {
+      allow read:   if isAdmin() || isSuperAdmin();
+      allow create: if isCashier() || isAdmin() || isSuperAdmin();
+      allow update: if isAdmin() || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- Expenses ----
+    match /expenses/{expId} {
+      allow read:   if isSuperAdmin() || (isAdmin() && belongsToBranch(resource.data.branchId));
+      allow create: if isAdmin() || isSuperAdmin();
+      allow update: if isSuperAdmin();
+      allow delete: if isSuperAdmin() || (isAdmin() && belongsToBranch(resource.data.branchId));
+    }
+
+    // ---- Audit Logs ----
+    match /auditLogs/{logId} {
+      allow read:   if isSuperAdmin();
+      allow create: if isSignedIn();
+      allow update: if false;
+      allow delete: if false;
+    }
   }
 }

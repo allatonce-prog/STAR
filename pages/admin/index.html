@@ -62,6 +62,8 @@
       <div class="nav-item" id="nav-stockin"  onclick="showTab('stockin')"><i class="ri-arrow-down-circle-line"></i> Stock In</div>
       <div class="nav-item" id="nav-stockout" onclick="showTab('stockout')"><i class="ri-arrow-up-circle-line"></i> Stock Out</div>
       <div class="nav-item" id="nav-history"  onclick="showTab('history')"><i class="ri-history-line"></i> Movement History</div>
+      <div class="nav-item" id="nav-expenses" onclick="showTab('expenses')"><i class="ri-wallet-3-line"></i> Expenses</div>
+      <div class="nav-item" id="nav-voids"    onclick="showTab('voids')"><i class="ri-close-circle-line"></i> Void Requests <span id="void-badge" class="badge badge-danger" style="display:none;margin-left:auto;font-size:.6rem;padding:2px 5px;">0</span></div>
       <span class="nav-section">Reports</span>
       <div class="nav-item" id="nav-sales" onclick="showTab('sales')"><i class="ri-money-dollar-circle-line"></i> Sales History</div>
     </div>
@@ -118,6 +120,15 @@
             <tbody id="stock-table-body"><tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr></tbody>
           </table></div>
         </div>
+      </div>
+
+      <!-- Tab: Void Requests -->
+      <div class="tab-content" id="tab-voids">
+        <div class="section-title">Pending Void Requests</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Ref No.</th><th>Cashier</th><th>Reason</th><th>Total</th><th>Actions</th></tr></thead>
+          <tbody id="voids-table-body"></tbody>
+        </table></div>
       </div>
 
       <!-- Tab: Stock In -->
@@ -220,6 +231,9 @@
           <div class="table-wrap"><table>
             <thead><tr><th>Date/Time</th><th>Type</th><th>Product</th><th>Qty</th><th>Reason</th><th>By</th></tr></thead>
             <tbody id="history-table-body"><tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr></tbody>
+            <tfoot id="history-load-more" style="display:none;">
+              <tr><td colspan="6" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="loadMvHistory(true)">Load More Movements</button></td></tr>
+            </tfoot>
           </table></div>
         </div>
       </div>
@@ -254,6 +268,41 @@
           <div class="table-wrap"><table>
             <thead><tr><th>Reference</th><th>Date/Time</th><th>Cashier</th><th>Payment</th><th>Items</th><th>Total</th><th>Actions</th></tr></thead>
             <tbody id="sales-table-body"><tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">Loading sales...</td></tr></tbody>
+            <tfoot id="sales-load-more" style="display:none;">
+              <tr><td colspan="7" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="loadSales(true)">Load More Transactions</button></td></tr>
+            </tfoot>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- Expenses Tab -->
+      <div class="tab-content" id="tab-expenses">
+        <div class="stats-grid" style="margin-bottom:20px;">
+          <div class="stat-card s-accent">
+            <div class="stat-icon s-accent"><i class="ri-wallet-3-line"></i></div>
+            <div class="stat-value" id="exp-stat-total">₱0.00</div>
+            <div class="stat-label">Total Expenses (This Month)</div>
+          </div>
+          <div class="stat-card s-danger">
+            <div class="stat-icon s-danger"><i class="ri-arrow-up-circle-line"></i></div>
+            <div class="stat-value" id="exp-stat-count">0</div>
+            <div class="stat-label">Expense Entries</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Expense Log</h3>
+            <div style="display:flex;gap:8px;">
+              <input type="date" id="exp-date-start" class="form-control" style="width:auto;font-size:.8rem;padding:6px 12px;" onchange="loadExpenses()"/>
+              <input type="date" id="exp-date-end"   class="form-control" style="width:auto;font-size:.8rem;padding:6px 12px;" onchange="loadExpenses()"/>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Actions</th></tr></thead>
+            <tbody id="expenses-table-body"></tbody>
+            <tfoot id="exp-load-more" style="display:none;">
+              <tr><td colspan="5" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="loadExpenses(true)">Load More Expenses</button></td></tr>
+            </tfoot>
           </table></div>
         </div>
       </div>
@@ -352,4 +401,49 @@
 <script src="../../js/utils.js?v=2"></script>
 <script src="admin.js?v=2"></script>
 </body>
+
+<!-- Expense Modal -->
+<div class="modal-overlay" id="expense-modal">
+  <div class="modal" style="max-width:450px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Add Expense</h3>
+      <button class="modal-close" onclick="closeModal('expense-modal')"><i class="ri-close-line"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Expense Date *</label>
+        <input type="date" id="ex-date" class="form-control"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Category *</label>
+        <select id="ex-category" class="form-control">
+          <option value="Rent">Rent</option>
+          <option value="Utilities">Utilities (Electricity/Water)</option>
+          <option value="Salaries">Salaries</option>
+          <option value="Supplies">Operating Supplies</option>
+          <option value="Marketing">Marketing</option>
+          <option value="Travel">Travel/Fuel</option>
+          <option value="Maintenance">Maintenance</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description (Optional)</label>
+        <input type="text" id="ex-desc" class="form-control" placeholder="e.g. Electricity Bill March"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Amount *</label>
+        <div style="position:relative;">
+          <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);font-weight:600;">₱</span>
+          <input type="number" id="ex-amount" class="form-control" step="0.01" placeholder="0.00" style="padding-left:28px;"/>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('expense-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveExpense()"><i class="ri-save-line"></i> Save Expense</button>
+    </div>
+  </div>
+</div>
+
 </html>

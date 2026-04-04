@@ -239,7 +239,7 @@ async function confirmPayment() {
   try {
     const items = Object.values(cart).map(({product:p, qty}) => ({
       productId: p.id, productName: p.name, sku: p.sku||'', category: p.category||'',
-      price: p.price, qty, subtotal: p.price * qty
+      price: p.price, cost: p.cost||0, qty, subtotal: p.price * qty
     }));
 
     const refNo = Utils.ref('TXN');
@@ -316,6 +316,78 @@ function newTransaction() {
   renderCart();
   closeModal('receipt-modal');
   renderProducts();
+}
+
+// ---- History ----
+let recentTransactions = [];
+async function openHistoryModal() {
+  openModal('history-modal');
+  renderHistory();
+  try {
+    const txns = await DB.getTransactions(userData.branchId);
+    recentTransactions = txns.slice(0, 20);
+    renderHistory();
+  } catch (err) { console.error(err); }
+}
+
+function renderHistory() {
+  const tbody = document.getElementById('history-table-body');
+  if (!tbody) return;
+  if (!recentTransactions.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No recent transactions.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = recentTransactions.map(t => {
+    const isVoided = t.voided === true;
+    const status = isVoided ? '<span class="badge badge-danger">VOIDED</span>' : '<span class="badge badge-success">COMPLETED</span>';
+    return `
+      <tr>
+        <td style="font-family:monospace;font-size:.75rem;">${t.refNo}</td>
+        <td style="font-size:.78rem;">${Utils.datetime(t.createdAt)}</td>
+        <td style="font-weight:700;">${Utils.fmt(t.total)}</td>
+        <td>${status}</td>
+        <td>
+          ${isVoided ? '' : `<button class="btn btn-ghost btn-sm" onclick="openVoidPrompt('${t.id}', '${t.refNo}')" style="color:var(--danger);padding:4px 8px;">Request Void</button>`}
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+let activeVoidTxnId = null;
+function openVoidPrompt(txnId, refNo) {
+  activeVoidTxnId = txnId;
+  document.getElementById('void-ref-display').textContent = refNo;
+  document.getElementById('void-reason').value = '';
+  openModal('void-prompt-modal');
+}
+
+async function submitVoidRequest() {
+  const reason = document.getElementById('void-reason').value.trim();
+  if (!reason) { Utils.toast('Please provide a reason', 'warning'); return; }
+  const txn = recentTransactions.find(t => t.id === activeVoidTxnId);
+  if (!txn) return;
+  
+  Utils.loading(true, 'Sending request...');
+  try {
+    await DB.createVoidRequest({
+      txnId: txn.id,
+      refNo: txn.refNo,
+      branchId: userData.branchId,
+      branchName: branchData?.name || '',
+      cashierId: userData.id,
+      cashierName: userData.name,
+      superAdminId: userData.superAdminId,
+      total: txn.total,
+      reason,
+      items: txn.items || []
+    });
+    closeModal('void-prompt-modal');
+    Utils.toast('Void request sent for approval!', 'success');
+  } catch (err) {
+    Utils.toast('Failed to send request', 'error');
+  } finally {
+    Utils.loading(false);
+  }
 }
 
 // ---- Modal helpers ----

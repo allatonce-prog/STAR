@@ -105,7 +105,9 @@
       <div class="nav-item" id="nav-reports" onclick="showSection('reports')"><i class="ri-history-line"></i> Sales History</div>
       <div class="nav-item" id="nav-bodega" onclick="showSection('bodega')"><i class="ri-government-line"></i> Bodega (Central)</div>
       <div class="nav-item" id="nav-stock-history" onclick="showSection('stock-history')"><i class="ri-history-line"></i> Stock History</div>
-      <span class="nav-section">Management</span>
+      <div class="nav-item" id="nav-expenses" onclick="showSection('expenses')"><i class="ri-wallet-3-line"></i> Expenses</div>
+      <div class="nav-item" id="nav-audit" onclick="showSection('audit')"><i class="ri-shield-keyhole-line"></i> Audit Logs</div>
+<span class="nav-section">Management</span>
       <div class="nav-item" id="nav-products" onclick="showSection('products')"><i class="ri-price-tag-3-line"></i> Products & Prices</div>
       <div class="nav-item" id="nav-branches" onclick="showSection('branches')"><i class="ri-store-2-line"></i> Branches</div>
       <div class="nav-item" id="nav-users" onclick="showSection('users')"><i class="ri-team-line"></i> Users</div>
@@ -189,6 +191,9 @@
           <div class="table-wrap"><table>
             <thead><tr><th>Ref No.</th><th>Date</th><th>Branch</th><th>Cashier</th><th>Items</th><th>Discount</th><th>Total</th><th>Payment</th></tr></thead>
             <tbody id="rpt-table-body"><tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Run a report to see transactions</td></tr></tbody>
+            <tfoot id="rpt-load-more" style="display:none;">
+              <tr><td colspan="8" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="generateReport(true)">Load More Transactions</button></td></tr>
+            </tfoot>
           </table></div>
         </div>
       </div>
@@ -202,6 +207,7 @@
             <button class="btn btn-accent btn-sm" onclick="openBulkDispatchModal()"><i class="ri-truck-line"></i> Disbursement (Bulk Ship)</button>
           </div>
         </div>
+        <div class="stats-grid" id="bodega-stats" style="margin-bottom:16px;"></div>
         <div class="card">
           <div class="table-wrap"><table>
             <thead><tr><th>SKU</th><th>Product Name</th><th>Bodega Stock</th><th>Category</th><th>Unit</th><th>Actions</th></tr></thead>
@@ -210,8 +216,61 @@
         </div>
       </div>
 
+      <!-- AUDIT LOGS -->
+      <div class="section-page" id="section-audit">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">System Audit Trail</h3>
+            <div style="display:flex;gap:8px;">
+              <input type="date" id="audit-date-start" class="form-control" style="width:auto;font-size:12px;padding:5px 10px;" onchange="renderAuditTable()"/>
+              <input type="date" id="audit-date-end"   class="form-control" style="width:auto;font-size:12px;padding:5px 10px;" onchange="renderAuditTable()"/>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Timestamp</th><th>Action</th><th>Actor</th><th>Module</th><th>Details</th></tr></thead>
+            <tbody id="audit-table-body"></tbody>
+            <tfoot id="audit-load-more" style="display:none;">
+              <tr><td colspan="5" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="renderAuditTable(true)">Load More Logs</button></td></tr>
+            </tfoot>
+          </table></div>
+        </div>
+      </div>
+
+      <!-- EXPENSES -->
+      <div class="section-page" id="section-expenses">
+        <div class="stats-grid" style="margin-bottom:20px;">
+          <div class="stat-card s-accent">
+            <div class="stat-icon s-accent"><i class="ri-wallet-3-line"></i></div>
+            <div class="stat-value" id="exp-stat-total">₱0.00</div>
+            <div class="stat-label">Total Expenses (Filtered)</div>
+          </div>
+          <div class="stat-card s-danger">
+            <div class="stat-icon s-danger"><i class="ri-arrow-up-circle-line"></i></div>
+            <div class="stat-value" id="exp-stat-count">0</div>
+            <div class="stat-label">Number of Entries</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Expense Log</h3>
+            <div style="display:flex;gap:8px;">
+              <input type="date" id="exp-date-start" class="form-control" style="width:auto;font-size:12px;padding:5px 10px;" onchange="renderExpensesTable()"/>
+              <input type="date" id="exp-date-end"   class="form-control" style="width:auto;font-size:12px;padding:5px 10px;" onchange="renderExpensesTable()"/>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Branch</th><th>Amount</th><th>Actions</th></tr></thead>
+            <tbody id="expenses-table-body"></tbody>
+            <tfoot id="exp-load-more" style="display:none;">
+              <tr><td colspan="6" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="renderExpensesTable(true)">Load More Expenses</button></td></tr>
+            </tfoot>
+          </table></div>
+        </div>
+      </div>
+
       <!-- PRODUCTS & PRICES -->
       <div class="section-page" id="section-products">
+        <div class="stats-grid" id="product-stats" style="margin-bottom:16px;"></div>
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Products & Prices</h3>
@@ -296,6 +355,9 @@
           <div class="table-wrap"><table>
             <thead><tr><th>Reference</th><th>Date/Time</th><th>Type</th><th>Product</th><th>Qty</th><th>Branch</th><th>Reason/From-To</th><th>By</th></tr></thead>
             <tbody id="sh-table-body"><tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Loading history...</td></tr></tbody>
+            <tfoot id="sh-load-more" style="display:none;">
+              <tr><td colspan="8" style="text-align:center;padding:10px;"><button class="btn btn-ghost btn-sm" onclick="renderGlobalHistory(true)">Load More History</button></td></tr>
+            </tfoot>
           </table></div>
         </div>
       </div>

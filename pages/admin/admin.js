@@ -1,7 +1,8 @@
 // ============================================================
 // STERLEIGH POS — Admin Inventory Module
 // ============================================================
-let userData, allProducts = [], inventory = {}, bodegaInventory = [], movements = [], sales = [];
+let userData, allProducts = [], inventory = {}, bodegaInventory = [], movements = [], sales = [], voidRequests = [], expenses = [];
+let lastMvDoc = null, lastSalesDoc = null, lastExpDoc = null;
 let currentTab = 'stock';
 let searchQuery = '';
 
@@ -29,6 +30,17 @@ async function init() {
 
   document.getElementById('branch-badge').textContent = branch.name || 'Branch';
   await loadData();
+
+  // Void Requests real-time listener
+  db.collection(APP.col.voidRequests)
+    .where('branchId', '==', userData.branchId)
+    .where('status', '==', 'pending')
+    .onSnapshot(snap => {
+      voidRequests = snap.docs.map(d => ({id:d.id, ...d.data()}))
+        .sort((a,b) => (b.createdAt?.toMillis?.()||0) - (a.createdAt?.toMillis?.()||0));
+      updateVoidBadge();
+      if (currentTab === 'voids') renderVoidRequests();
+    });
 }
 
 async function loadData() {
@@ -52,10 +64,11 @@ async function loadData() {
 }
 
 // ---- Tab navigation ----
-const tabTitles = { stock:'Current Stock', stockin:'Stock In', stockout:'Stock Out', history:'Movement History', sales:'Sales History' };
-const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'', sales:'' };
+const tabTitles = { stock:'Current Stock', voids:'Void Requests', stockin:'Stock In', stockout:'Stock Out', history:'Movement History', sales:'Sales History', expenses:'Expense Management' };
+const tabActions = { stock:'Stock In', stockin:'Stock In', stockout:'Stock Out', history:'', sales:'', voids:'', expenses:'Add Expense' };
 
 function showTab(tab) {
+  if (currentTab === tab && tab !== 'stock') return; // Avoid re-loading same tab unless it's the home stock tab
   currentTab = tab;
   document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -63,10 +76,21 @@ function showTab(tab) {
   document.getElementById('nav-' + tab).classList.add('active');
   document.getElementById('page-title').textContent = tabTitles[tab];
   const actionBtn = document.getElementById('topbar-action-btn');
-  if (tabActions[tab]) { actionBtn.style.display='inline-flex'; actionBtn.innerHTML=`<i class="ri-add-line"></i> ${tabActions[tab]}`; actionBtn.onclick = tab==='stockout' ? openStockOutModal : openStockInModal; }
+  if (tabActions[tab]) {
+    actionBtn.style.display='inline-flex';
+    actionBtn.innerHTML=`<i class="ri-add-line"></i> ${tabActions[tab]}`;
+    if (tab==='stockout') actionBtn.onclick = openStockOutModal;
+    else if (tab==='expenses') actionBtn.onclick = openExpenseModal;
+    else actionBtn.onclick = openStockInModal;
+  }
   else actionBtn.style.display='none';
   document.getElementById('main-search').value = '';
   searchQuery = '';
+  
+  if (tab === 'history') loadMvHistory();
+  if (tab === 'sales') loadSales();
+  if (tab === 'expenses') loadExpenses();
+  if (tab === 'voids') renderVoidRequests();
 }
 
 // ---- Stats ----
@@ -81,6 +105,89 @@ function updateStats() {
   document.getElementById('stat-in-stock').textContent = inStock;
   document.getElementById('stat-low-stock').textContent = low;
   document.getElementById('stat-out-stock').textContent = out;
+}
+
+// ---- Void Requests ----
+function renderVoidRequests() {
+  const tbody = document.getElementById('voids-table-body');
+  if (!tbody) return;
+  if (!voidRequests.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No pending void requests.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = voidRequests.map(v => `
+    <tr>
+      <td style="font-size:.78rem;">${Utils.datetime(v.createdAt)}</td>
+      <td style="font-family:monospace;font-size:.75rem;font-weight:700;color:var(--primary);">#${v.refNo}</td>
+      <td style="font-size:.85rem;"><strong>${v.cashierName}</strong></td>
+      <td style="font-size:.78rem;color:var(--text-2);max-width:200px;">${v.reason}</td>
+      <td style="font-weight:700;color:var(--danger);">${Utils.fmt(v.total)}</td>
+      <td>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-success btn-sm" onclick="approveVoid('${v.id}')"><i class="ri-check-line"></i> Approve</button>
+          <button class="btn btn-ghost btn-sm" onclick="rejectVoid('${v.id}')" style="color:var(--danger);"><i class="ri-close-line"></i> Reject</button>
+        </div>
+      </td>
+    </tr>`).join('');
+}
+
+function updateVoidBadge() {
+  const badge = document.getElementById('void-badge');
+  if (!badge) return;
+  const count = voidRequests.length;
+  if (count > 0) {
+    badge.textContent = count;
+    badge.style.display = 'inline-flex';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+async function approveVoid(voidId) {
+  const v = voidRequests.find(vr => vr.id === voidId);
+  if (!v) return;
+  const ok = await Utils.confirm(`Approve void for ${v.refNo}? Items will be returned to stock.`, 'APPROVE VOID');
+  if (!ok) return;
+  
+  Utils.loading(true, 'Processing approval...');
+  try {
+    // 1. Mark transaction
+    await DB.updateTransaction(v.txnId, { voided: true, voidedAt: firebase.firestore.FieldValue.serverTimestamp(), voidedBy: userData.id });
+    
+    // 2. Stock reversal
+    for (const item of (v.items || [])) {
+      await DB.updateStock(item.productId, userData.branchId, item.qty); // qty is positive, adds back
+      await DB.addMovement({
+        productId: item.productId, productName: item.productName || 'Unknown',
+        branchId: userData.branchId, type: 'IN', qty: item.qty, reason: `Void Approved - ${v.refNo}`,
+        adminId: userData.id, adminName: userData.name
+      });
+    }
+    
+    // 3. Mark request
+    await DB.updateVoidRequest(voidId, 'approved', userData.id, userData.name);
+    await DB.logAction({ superAdminId: userData.superAdminId, actor: userData.name, action: 'Void Approved', module: 'Cashier', details: `Ref: ${v.refNo} (${Utils.fmt(v.total)})` });
+    
+    Utils.toast('Void approved. Stock updated.', 'success');
+    loadData(); // Re-fetch inventory and sales
+  } catch (err) {
+    console.error(err);
+    Utils.toast('Approval error', 'error');
+  } finally { Utils.loading(false); }
+}
+
+async function rejectVoid(voidId) {
+  const ok = await Utils.confirm('Decline this void request?', 'REJECT VOID');
+  if (!ok) return;
+  
+  Utils.loading(true, 'Updating...');
+  const v = voidRequests.find(vr => vr.id === voidId);
+  try {
+    await DB.updateVoidRequest(voidId, 'rejected', userData.id, userData.name);
+    if (v) await DB.logAction({ superAdminId: userData.superAdminId, actor: userData.name, action: 'Void Rejected', module: 'Cashier', details: `Ref: ${v.refNo} (${Utils.fmt(v.total)})` });
+    Utils.toast('Void request rejected.', 'info');
+  } catch (err) { Utils.toast('Error rejecting', 'error'); }
+  finally { Utils.loading(false); }
 }
 
 // ---- Stock table ----
@@ -303,10 +410,16 @@ function toggleMvDateInputs(val) {
   loadMvHistory();
 }
 
-async function loadMvHistory() {
+async function loadMvHistory(isLoadMore = false) {
   const period = document.getElementById('mv-period-filter').value;
   let start = null, end = null;
   
+  if (!isLoadMore) {
+    lastMvDoc = null;
+    movements = [];
+    document.getElementById('history-table-body').innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr>';
+  }
+
   if (period === 'today') {
     const r = Utils.dateRange('today'); start = r.start; end = r.end;
   } else if (period === 'recent') {
@@ -320,24 +433,32 @@ async function loadMvHistory() {
     if (eStr) end = new Date(eStr + ' 23:59:59');
   }
 
-  Utils.loading(true, 'Fetching movements…');
+  Utils.loading(true, isLoadMore ? 'Loading more…' : 'Fetching movements…');
   try {
-    movements = await DB.getMovements(userData.branchId, start, end);
-    renderHistory();
+    const { data: newItems, lastVisible } = await DB.getMovements(userData.branchId, start, end, 50, lastMvDoc);
+    movements = [...movements, ...newItems];
+    lastMvDoc = lastVisible;
+    renderHistory(isLoadMore);
+    document.getElementById('history-load-more').style.display = newItems.length === 50 ? 'table-footer-group' : 'none';
   } catch (err) { console.error(err); }
   finally { Utils.loading(false); }
 }
 
-function renderHistory() {
+function renderHistory(isLoadMore = false) {
   const typeFilter = document.getElementById('mv-type-filter').value;
-  let list = [...movements];
+  let list = isLoadMore ? movements.slice(movements.length - 50) : movements;
+  
   if (typeFilter) list = list.filter(m => m.type === typeFilter);
+  // Note: search in movements current array only if global search is still memory-based; 
+  // but better to search everything if needed. For now we follow the existing pattern.
   if (searchQuery && currentTab==='history') list = list.filter(m => m.productName.toLowerCase().includes(searchQuery.toLowerCase()));
   
   const tbody = document.getElementById('history-table-body');
-  if (!list.length) { tbody.innerHTML=`<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No movements found for this period.</td></tr>`; return; }
+  if (!movements.length) { tbody.innerHTML=`<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No movements found for this period.</td></tr>`; return; }
   
-  tbody.innerHTML = list.map(m => `<tr>
+  if (!isLoadMore) tbody.innerHTML = '';
+  
+  const rows = list.map(m => `<tr>
     <td style="font-size:.78rem;">${Utils.datetime(m.createdAt)}</td>
     <td><span class="movement-type ${m.type}"><i class="ri-${m.type==='IN'?'arrow-down-circle-line':'arrow-up-circle-line'}"></i> ${m.type}</span></td>
     <td><div style="font-weight:600;font-size:.85rem;">${m.productName}</div><div style="font-size:.65rem;color:var(--text-3);">${m.productId}</div></td>
@@ -345,20 +466,31 @@ function renderHistory() {
     <td style="font-size:.8rem;">${m.reason||'—'}</td>
     <td style="font-size:.78rem;color:var(--text-2);">${m.adminName||'—'}</td>
   </tr>`).join('');
+  
+  tbody.insertAdjacentHTML('beforeend', rows);
 }
 
 // ---- Sales ----
-async function loadSales() {
+async function loadSales(isLoadMore = false) {
   const startStr = document.getElementById('sales-date-start').value;
   const endStr = document.getElementById('sales-date-end').value;
   
+  if (!isLoadMore) {
+    lastSalesDoc = null;
+    sales = [];
+    document.getElementById('sales-table-body').innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">Loading sales...</td></tr>';
+  }
+
   const start = startStr ? new Date(startStr) : null;
   const end = endStr ? new Date(endStr + ' 23:59:59') : null;
 
   try {
-    sales = await DB.getTransactions(userData.branchId, start, end);
+    const { data: newSales, lastVisible } = await DB.getTransactions(userData.branchId, start, end, 50, lastSalesDoc);
+    sales = [...sales, ...newSales];
+    lastSalesDoc = lastVisible;
     updateSalesStats();
-    renderSalesTable();
+    renderSalesTable(isLoadMore);
+    document.getElementById('sales-load-more').style.display = newSales.length === 50 ? 'table-footer-group' : 'none';
   } catch (err) {
     console.error(err);
   }
@@ -374,19 +506,22 @@ function updateSalesStats() {
   document.getElementById('stat-sales-avg').textContent = Utils.fmt(avg);
 }
 
-function renderSalesTable() {
+function renderSalesTable(isLoadMore = false) {
   const tbody = document.getElementById('sales-table-body');
   if (!sales.length) {
     tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text-3);">No transactions found for this period.</td></tr>`;
     return;
   }
   
-  tbody.innerHTML = sales.map(s => `
+  if (!isLoadMore) tbody.innerHTML = '';
+  
+  const list = isLoadMore ? sales.slice(sales.length - 50) : sales;
+  const rows = list.map(s => `
     <tr>
-      <td><span style="font-family:monospace;font-size:.75rem;color:var(--primary); font-weight:700;">#${(s.refNo||s.id||'').substring(0,8).toUpperCase()}</span></td>
+      <td><span class="badge badge-info" style="font-family:monospace;font-size:.7rem;">#${(s.refNo||s.id||'').substring(0,8).toUpperCase()}</span></td>
       <td style="font-size:.8rem;">${Utils.datetime(s.createdAt)}</td>
       <td style="font-size:.85rem;">${s.cashierName||'Cashier'}</td>
-      <td><span class="badge badge-info">${(s.paymentMethod||'CASH').toUpperCase()}</span></td>
+      <td><span class="badge badge-ghost">${(s.paymentMethod||'CASH').toUpperCase()}</span></td>
       <td>${(s.items||[]).length} items</td>
       <td><strong>${Utils.fmt(s.total)}</strong></td>
       <td>
@@ -394,6 +529,8 @@ function renderSalesTable() {
       </td>
     </tr>
   `).join('');
+
+  tbody.insertAdjacentHTML('beforeend', rows);
 }
 
 function viewTransactionDetails(id) {
@@ -427,6 +564,147 @@ function viewTransactionDetails(id) {
 // ---- Modal helpers ----
 function openStockInModal() { showTab('stockin'); }
 function openStockOutModal() { showTab('stockout'); }
+
+// ---- Expenses ----
+async function loadExpenses(isLoadMore = false) {
+  const startStr = document.getElementById('exp-date-start').value;
+  const endStr = document.getElementById('exp-date-end').value;
+  
+  if (!isLoadMore) {
+    lastExpDoc = null;
+    expenses = [];
+    document.getElementById('expenses-table-body').innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr>';
+  }
+
+  let start = null, end = null;
+  if (startStr) start = new Date(startStr);
+  else if (!isLoadMore) {
+    start = new Date(); start.setDate(1); start.setHours(0,0,0,0);
+    document.getElementById('exp-date-start').value = start.toISOString().split('T')[0];
+  }
+  if (endStr) end = new Date(endStr + ' 23:59:59');
+
+  try {
+    const { data: newItems, lastVisible } = await DB.getExpenses(userData.superAdminId, start, end, 50, lastExpDoc, userData.branchId);
+    expenses = [...expenses, ...newItems];
+    lastExpDoc = lastVisible;
+    
+    renderExpensesTable(isLoadMore);
+    document.getElementById('exp-load-more').style.display = newItems.length === 50 ? 'table-footer-group' : 'none';
+  } catch (err) {
+    console.error("Error loading expenses:", err);
+  }
+}
+
+function renderExpensesTable(isLoadMore = false) {
+  const tbody = document.getElementById('expenses-table-body');
+  if (!expenses.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No expenses found for this period.</td></tr>';
+    document.getElementById('exp-stat-total').textContent = '₱0.00';
+    document.getElementById('exp-stat-count').textContent = '0';
+    return;
+  }
+
+  if (!isLoadMore) tbody.innerHTML = '';
+
+  const list = isLoadMore ? expenses.slice(expenses.length - 50) : expenses;
+  const rows = list.map(ex => {
+    return `
+      <tr>
+        <td style="font-size:.8rem;">${Utils.date(ex.date)}</td>
+        <td style="font-size:.8rem;"><span class="badge badge-ghost">${ex.category}</span></td>
+        <td style="font-size:.8rem;">${ex.description || '—'}</td>
+        <td style="font-weight:700;">${Utils.fmt(ex.amount)}</td>
+        <td>
+          <button class="btn btn-ghost btn-sm" onclick="deleteExpense('${ex.id}')" style="color:var(--danger);"><i class="ri-delete-bin-line"></i></button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.insertAdjacentHTML('beforeend', rows);
+
+  // Update stats on entire collection
+  const total = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+  document.getElementById('exp-stat-total').textContent = Utils.fmt(total);
+  document.getElementById('exp-stat-count').textContent = expenses.length;
+}
+
+function openExpenseModal() {
+  document.getElementById('ex-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('ex-category').value = 'Supplies';
+  document.getElementById('ex-desc').value = '';
+  document.getElementById('ex-amount').value = '';
+  openModal('expense-modal');
+}
+
+async function saveExpense() {
+  const dateStr = document.getElementById('ex-date').value;
+  const category = document.getElementById('ex-category').value;
+  const desc = document.getElementById('ex-desc').value.trim();
+  const amount = parseFloat(document.getElementById('ex-amount').value);
+
+  if (!dateStr || isNaN(amount) || amount <= 0) {
+    Utils.toast("Please fill in all required fields correctly", "warning");
+    return;
+  }
+
+  Utils.loading(true, "Saving expense...");
+  try {
+    const expenseData = {
+      date: firebase.firestore.Timestamp.fromDate(new Date(dateStr)),
+      category,
+      description: desc,
+      amount,
+      branchId: userData.branchId,
+      branchName: document.getElementById('branch-badge').textContent,
+      superAdminId: userData.superAdminId,
+      createdBy: userData.name,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    await db.collection(APP.col.expenses).add(expenseData);
+    await DB.logAction({ 
+      superAdminId: userData.superAdminId, 
+      actor: userData.name, 
+      action: 'Expense Added', 
+      module: 'Finance', 
+      details: `${category}: ${Utils.fmt(amount)} (${desc || 'No desc'})` 
+    });
+
+    Utils.toast("Expense recorded successfully", "success");
+    closeModal('expense-modal');
+    loadExpenses();
+  } catch (err) {
+    console.error(err);
+    Utils.toast("Failed to save expense", "error");
+  } finally {
+    Utils.loading(false);
+  }
+}
+
+async function deleteExpense(id) {
+  const ok = await Utils.confirm("Delete this expense entry?", "DELETE EXPENSE");
+  if (!ok) return;
+
+  Utils.loading(true, "Deleting...");
+  try {
+    await db.collection(APP.col.expenses).doc(id).delete();
+    Utils.toast("Expense deleted", "info");
+    loadExpenses();
+  } catch (err) {
+    Utils.toast("Delete failed", "error");
+  } finally {
+    Utils.loading(false);
+  }
+}
+
+// Update showTab to include expense loading
+const originalShowTab = showTab;
+showTab = function(tab) {
+  originalShowTab(tab);
+  if (tab === 'expenses') loadExpenses();
+};
 
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }

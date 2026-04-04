@@ -30,6 +30,9 @@ const APP = {
     transactions:   "transactions",
     stockMovements: "stockMovements",
     categories:     "categories",
-    bodegaInventory: "bodegaInventory"
+    bodegaInventory: "bodegaInventory",
+    voidRequests:   "voidRequests",
+    expenses:        "expenses",
+    auditLogs:       "auditLogs"
   }
 };

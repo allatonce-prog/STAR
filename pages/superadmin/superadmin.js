@@ -1,7 +1,8 @@
 // ============================================================
 // STERLEIGH POS — Super Admin Module
 // ============================================================
-let userData, branches = [], allProducts = [], allUsers = [], categories = [], bodegaInv = [], allMovements = [], lastReportTxns = [];
+let userData, branches = [], allProducts = [], allUsers = [], categories = [], bodegaInv = [], allMovements = [], lastReportTxns = [], expenses = [], auditLogs = [];
+let lastReportDoc = null, lastMvDoc = null, lastExpDoc = null, lastAuditDoc = null;
 let salesChartInstance = null;
 let editingProductId = null;
 let currentSection = 'dashboard';
@@ -36,6 +37,8 @@ async function loadAllData() {
   // Attempt additional loads
   try { bodegaInv = await DB.getBodegaInventory(userData.id); } catch(e) {}
   try { allMovements = await DB.getAllMovements(userData.id); renderGlobalHistory(); } catch(e) {}
+  try { expenses = await DB.getExpenses(userData.id); } catch(e) {}
+  try { auditLogs = await DB.getAuditLogs(userData.id); } catch(e) {}
 
   populateSectionFilters();
 } catch (err) { console.error(err); Utils.toast('Error loading data', 'error'); }
@@ -43,8 +46,8 @@ finally { Utils.loading(false); }
 }
 
 // ---- Section navigation ----
-const sectionTitles  = { dashboard:'Dashboard', reports:'Sales History', products:'Products & Prices', branches:'Branches', users:'Users', categories:'Categories', bodega:'Bodega (Central)', 'stock-history':'Stock Movement History' };
-const sectionActions = { dashboard:'', reports:'', products:'Add Product', branches:'Add Branch', users:'', categories:'', bodega:'', 'stock-history':'' };
+const sectionTitles  = { dashboard:'Dashboard', reports:'Sales History', products:'Products & Prices', branches:'Branches', users:'Users', categories:'Categories', bodega:'Bodega (Central)', 'stock-history':'Stock Movement History', expenses:'Expenses Management' };
+const sectionActions = { dashboard:'', reports:'', products:'', branches:'Add Branch', users:'', categories:'', bodega:'Add Product', 'stock-history':'', expenses:'' };
 
 function showSection(sec) {
   currentSection = sec;
@@ -56,19 +59,22 @@ function showSection(sec) {
   const actionBtn = document.getElementById('section-action-btn');
   if (sectionActions[sec]) { actionBtn.style.display='inline-flex'; actionBtn.innerHTML=`<i class="ri-add-line"></i> ${sectionActions[sec]}`; }
   else actionBtn.style.display='none';
-  document.getElementById('global-search').value=''; searchQuery='';
-
-  if (sec==='products') renderProductsTable();
-  if (sec==='branches') renderBranches();
-  if (sec==='users')    renderUsersTable();
-  if (sec==='categories') renderCategories();
-  if (sec==='reports') { initReportDates(); generateReport(); }
-  if (sec==='stock-history') renderGlobalHistory();
-  if (sec==='bodega')   renderBodegaInventory();
+  document.getElementById('global-search').value = ''; searchQuery = '';
+  
+  if (sec === 'dashboard') loadDashboard();
+  if (sec === 'products')  { renderProductStats(); renderProductsTable(); }
+  if (sec === 'branches')  renderBranches();
+  if (sec === 'users')     renderUsersTable();
+  if (sec === 'categories') renderCategories();
+  if (sec === 'bodega')    { renderBodegaStats(); renderBodegaInventory(); }
+  if (sec === 'stock-history') renderGlobalHistory();
+  if (sec === 'expenses')   renderExpensesTable();
+  if (sec === 'audit')      renderAuditTable();
+  if (sec === 'reports') { initReportDates(); generateReport(); }
 }
 
 function sectionAction() {
-  if (currentSection==='products') openProductModal();
+  if (currentSection==='bodega')   openProductModal();
   if (currentSection==='branches') openModal('branch-modal');
 }
 
@@ -88,11 +94,26 @@ async function loadDashboard() {
     const todayAllTxns = await DB.getAllTransactions(userData.id, tStart, tEnd);
     const totalToday = todayAllTxns.reduce((s,t) => s + (t.total||0), 0);
     
+    // Monthly stats for Net Profit
+    const { start: mStart } = Utils.dateRange('month');
+    const [monthTxns, monthExpenses] = await Promise.all([
+        DB.getAllTransactions(userData.id, mStart, new Date()),
+        DB.getExpenses(userData.id, mStart, new Date())
+    ]);
+
+    const grossSalesMonth = monthTxns.reduce((s,t) => s + (t.total||0), 0);
+    const cogsMonth = monthTxns.reduce((s,t) => {
+        return s + (t.items||[]).reduce((is, item) => is + (item.qty * (item.cost || 0)), 0);
+    }, 0);
+    const grossProfitMonth = grossSalesMonth - cogsMonth;
+    const totalExpMonth    = monthExpenses.reduce((s,e) => s + (e.amount||0), 0);
+    const netProfitMonth   = grossProfitMonth - totalExpMonth;
+    
     document.getElementById('dash-stats').innerHTML = `
       <div class="stat-card s-primary"><div class="stat-icon s-primary"><i class="ri-money-dollar-circle-line"></i></div><div class="stat-value">${Utils.fmt(totalToday)}</div><div class="stat-label">Today's Sales (Global)</div></div>
+      <div class="stat-card s-success"><div class="stat-icon s-success"><i class="ri-funds-line"></i></div><div class="stat-value">${Utils.fmt(netProfitMonth)}</div><div class="stat-label">Net Profit (This Month)</div></div>
       <div class="stat-card s-accent"><div class="stat-icon s-accent"><i class="ri-receipt-line"></i></div><div class="stat-value">${todayAllTxns.length}</div><div class="stat-label">Today's Transactions</div></div>
-      <div class="stat-card s-success"><div class="stat-icon s-success"><i class="ri-store-2-line"></i></div><div class="stat-value">${branches.length}</div><div class="stat-label">Active Branches</div></div>
-      <div class="stat-card s-danger"><div class="stat-icon s-danger"><i class="ri-price-tag-3-line"></i></div><div class="stat-value">${allProducts.length}</div><div class="stat-label">Total Product Catalog</div></div>`;
+      <div class="stat-card s-danger"><div class="stat-icon s-danger"><i class="ri-wallet-3-line"></i></div><div class="stat-value">${Utils.fmt(totalExpMonth)}</div><div class="stat-label">Monthly Expenses</div></div>`;
 
     const tbody = document.getElementById('branch-perf-table');
     if (tbody) {
@@ -156,35 +177,51 @@ function initReportDates() {
   document.getElementById('rpt-to').value   = now.toISOString().split('T')[0];
 }
 
-async function generateReport() {
+async function generateReport(isLoadMore = false) {
   const fromStr = document.getElementById('rpt-from').value;
   const toStr   = document.getElementById('rpt-to').value;
   if (!fromStr || !toStr) return;
   
+  if (!isLoadMore) {
+    lastReportDoc = null;
+    lastReportTxns = [];
+    document.getElementById('rpt-table-body').innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Loading...</td></tr>';
+  }
+
   const from = new Date(fromStr); from.setHours(0,0,0,0);
   const to   = new Date(toStr);   to.setHours(23,59,59,999);
   
-  Utils.loading(true);
+  Utils.loading(true, isLoadMore ? 'Loading more…' : 'Generating report…');
   try {
-    const branchId = document.getElementById('rpt-branch').value;
-    const all = await DB.getAllTransactions(userData.id, from, to);
-    lastReportTxns = all; 
+    const { data: newTxns, lastVisible } = await DB.getAllTransactions(userData.id, from, to, 50, lastReportDoc);
+    lastReportTxns = [...lastReportTxns, ...newTxns];
+    lastReportDoc = lastVisible;
     
-    let txns = all;
-    if (branchId) txns = all.filter(t => t.branchId === branchId);
+    // Filter on-the-fly for specific branch if selected
+    const bId = document.getElementById('rpt-branch').value;
+    let list = lastReportTxns;
+    if (bId) list = list.filter(t => t.branchId === bId);
 
-    const total = txns.reduce((s,t)=>s+(t.total||0),0);
-    const disc  = txns.reduce((s,t)=>s+(t.discount||0),0);
+    const total = list.reduce((s,t)=>s+(t.total||0),0);
+    const disc  = list.reduce((s,t)=>s+(t.discount||0),0);
     
     document.getElementById('rpt-stats').innerHTML = `
       <div class="stat-card s-primary"><div class="stat-value">${Utils.fmt(total)}</div><div class="stat-label">Total Gross Sales</div></div>
-      <div class="stat-card s-accent"><div class="stat-value">${txns.length}</div><div class="stat-label">Total Orders</div></div>
+      <div class="stat-card s-accent"><div class="stat-value">${list.length}</div><div class="stat-label">Total Orders</div></div>
       <div class="stat-card s-danger"><div class="stat-value">${Utils.fmt(disc)}</div><div class="stat-label">Discounts Given</div></div>
       <div class="stat-card s-success"><div class="stat-value">${Utils.fmt(total - disc)}</div><div class="stat-label">Net Revenue</div></div>`;
     
-    document.getElementById('rpt-count').textContent = `${txns.length} transactions`;
+    document.getElementById('rpt-count').textContent = `${list.length} transactions`;
     const tbody = document.getElementById('rpt-table-body');
-    tbody.innerHTML = txns.length ? txns.map(t => `
+    if (!isLoadMore) tbody.innerHTML = '';
+
+    if (!list.length) {
+       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">No transactions in this range</td></tr>`;
+       return;
+    }
+
+    const displayList = isLoadMore ? newTxns : list;
+    const rows = displayList.map(t => `
       <tr>
         <td style="font-family:monospace;font-size:.72rem;">${t.refNo||t.id.slice(0,8)}</td>
         <td>${Utils.datetime(t.createdAt)}</td>
@@ -197,7 +234,11 @@ async function generateReport() {
         <td style="text-align:right;">
           <button class="btn btn-ghost btn-sm" onclick="viewTransactionDetails('${t.id}')">Details</button>
         </td>
-      </tr>`).join('') : `<tr><td colspan="9" style="text-align:center;padding:40px;color:var(--text-3);">No transactions in this range</td></tr>`;
+      </tr>`).join('');
+
+    tbody.insertAdjacentHTML('beforeend', rows);
+    document.getElementById('rpt-load-more').style.display = newTxns.length === 50 ? 'table-footer-group' : 'none';
+
   } catch(e) { console.error(e); Utils.toast('Failed to generate report','error'); }
   finally { Utils.loading(false); }
 }
@@ -310,6 +351,9 @@ function populateSectionFilters() {
   
   const uBSelect = document.getElementById('user-branch-filter');
   if (uBSelect) uBSelect.innerHTML = '<option value="">All Branches</option>' + bList;
+
+  const exBSelect = document.getElementById('ex-branch');
+  if (exBSelect) exBSelect.innerHTML = '<option value="">All Branches / Global</option>' + bList;
 }
 
 function renderProductsTable() {
@@ -336,6 +380,49 @@ function renderProductsTable() {
       </td>
     </tr>`;
   }).join('') : `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">No products found</td></tr>`;
+}
+
+function renderProductStats() {
+  const container = document.getElementById('product-stats');
+  if (!container) return;
+  
+  const total = allProducts.length;
+  const lowBodega = allProducts.filter(p => {
+    const item = (bodegaInv||[]).find(b => b.productId === p.id);
+    return (item ? item.quantity : 0) <= 5;
+  }).length;
+  
+  let sumMarkup = 0, countMarkup = 0;
+  allProducts.forEach(p => {
+    if (p.cost > 0) {
+      sumMarkup += ((p.price - p.cost) / p.cost) * 100;
+      countMarkup++;
+    }
+  });
+  const avgMarkup = countMarkup > 0 ? (sumMarkup / countMarkup).toFixed(1) : '0.0';
+
+  container.innerHTML = `
+    <div class="stat-card s-accent">
+      <div class="stat-icon s-accent"><i class="ri-shopping-bag-3-line"></i></div>
+      <div class="stat-value">${total}</div>
+      <div class="stat-label">Total SKUs Registered</div>
+    </div>
+    <div class="stat-card s-danger">
+      <div class="stat-icon s-danger"><i class="ri-error-warning-line"></i></div>
+      <div class="stat-value">${lowBodega}</div>
+      <div class="stat-label">Low Bodega Stock (≤5)</div>
+    </div>
+    <div class="stat-card s-success">
+      <div class="stat-icon s-success"><i class="ri-percent-line"></i></div>
+      <div class="stat-value">${avgMarkup}%</div>
+      <div class="stat-label">Avg. Profit Markup</div>
+    </div>
+    <div class="stat-card s-primary">
+      <div class="stat-icon s-primary"><i class="ri-folder-line"></i></div>
+      <div class="stat-value">${categories.length}</div>
+      <div class="stat-label">Product Categories</div>
+    </div>
+  `;
 }
 
 // ---- Pricing Calculator Logic ----
@@ -406,19 +493,51 @@ async function saveProduct() {
     price, description: document.getElementById('pm-desc').value.trim(), superAdminId: userData.id
   };
   try {
-    if (editingProductId) await DB.updateProduct(editingProductId, data);
-    else await DB.addProduct(data);
+    if (editingProductId) {
+      const old = allProducts.find(x => x.id === editingProductId);
+      await DB.updateProduct(editingProductId, data);
+      let details = `Updated product: ${name}`;
+      if (old && old.price !== data.price) details += ` (Price ${Utils.fmt(old.price)} -> ${Utils.fmt(data.price)})`;
+      await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Product Updated', module: 'Catalog', details });
+      closeModal('product-modal');
+    } else {
+      await DB.addProduct(data);
+      await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Product Created', module: 'Catalog', details: `${name} (${data.sku||'No SKU'})` });
+      // Clear fields for fast re-entry
+      ['pm-name','pm-sku','pm-cost','pm-markup','pm-price','pm-desc'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      document.getElementById('pm-unit').value = 'pcs';
+      document.getElementById('pm-category').value = '';
+      document.getElementById('profit-bar').style.display = 'none';
+      document.getElementById('pm-name').focus(); // Focus name for next input
+    }
+    
+    // Refresh local data
     allProducts = await DB.getProducts(userData.id);
-    renderProductsTable(); closeModal('product-modal'); Utils.toast('Product saved!', 'success');
-  } catch (err) { console.error(err); Utils.toast('Save failed', 'error'); }
-  finally { Utils.loading(false); }
+    
+    // Refresh UI
+    if (currentSection === 'products') { renderProductStats(); renderProductsTable(); }
+    if (currentSection === 'bodega')   { renderBodegaStats(); renderBodegaInventory(); }
+    
+    Utils.toast('Product saved!', 'success');
+  } catch (err) { 
+    console.error(err); 
+    Utils.toast('Save failed', 'error'); 
+  } finally { 
+    Utils.loading(false); 
+  }
 }
 
 async function deleteProduct(id) {
   if (!await Utils.confirm('Delete this product?')) return;
   Utils.loading(true);
   try {
-    await DB.deleteProduct(id); allProducts = allProducts.filter(p => p.id !== id);
+    const p = allProducts.find(x => x.id === id);
+    await DB.deleteProduct(id); 
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Product Deleted', module: 'Catalog', details: `${p?.name || id}` });
+    allProducts = allProducts.filter(p => p.id !== id);
     renderProductsTable(); Utils.toast('Deleted', 'success');
   } catch { Utils.toast('Delete failed', 'error'); }
   finally { Utils.loading(false); }
@@ -450,6 +569,45 @@ function renderBodegaInventory() {
   }).join('') : `<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-3);">No products available to track</td></tr>`;
 }
 
+function renderBodegaStats() {
+  const container = document.getElementById('bodega-stats');
+  if (!container) return;
+  
+  const list = bodegaInv || [];
+  const inStockCount = list.filter(b => b.quantity > 0).length;
+  const lowStockCount = list.filter(b => b.quantity > 0 && b.quantity <= 5).length;
+  const outOfStockCount = allProducts.length - inStockCount;
+
+  let totalValue = 0;
+  list.forEach(b => {
+    const p = allProducts.find(x => x.id === b.productId);
+    if (p && p.cost > 0) totalValue += (b.quantity * p.cost);
+  });
+
+  container.innerHTML = `
+    <div class="stat-card s-accent">
+      <div class="stat-icon s-accent"><i class="ri-home-4-line"></i></div>
+      <div class="stat-value">${inStockCount}</div>
+      <div class="stat-label">Items In Stock</div>
+    </div>
+    <div class="stat-card s-danger">
+      <div class="stat-icon s-danger"><i class="ri-error-warning-line"></i></div>
+      <div class="stat-value">${lowStockCount}</div>
+      <div class="stat-label">Low Stock (≤ 5)</div>
+    </div>
+    <div class="stat-card s-primary">
+      <div class="stat-icon s-primary"><i class="ri-money-dollar-circle-line"></i></div>
+      <div class="stat-value">${Utils.fmt(totalValue)}</div>
+      <div class="stat-label">Total Stock Value</div>
+    </div>
+    <div class="stat-card s-warning">
+      <div class="stat-icon s-warning"><i class="ri-close-circle-line"></i></div>
+      <div class="stat-value">${outOfStockCount}</div>
+      <div class="stat-label">Out of Stock SKUs</div>
+    </div>
+  `;
+}
+
 function openStockInModal() {
   const sel = document.getElementById('si-product');
   sel.innerHTML = '<option value="">— Select Product —</option>' + allProducts.map(p => `<option value="${p.id}">${p.name} (${p.sku||'No SKU'})</option>`).join('');
@@ -465,8 +623,9 @@ async function submitStockIn() {
   if (!pId || !qty || qty <= 0) { Utils.toast('Enter valid product and quantity', 'warning'); return; }
   Utils.loading(true);
   try {
-    console.log("Stock-In request:", { productId: pId, superAdminId: userData.id, quantity: qty, reference: ref });
     await DB.updateBodegaStock(pId, userData.id, qty, 'RECEPTION', ref);
+    const p = allProducts.find(x => x.id === pId);
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Bodega Stock-In', module: 'Bodega', details: `${qty} ${p?.unit||'pcs'} ${p?.name||''} (Ref: ${ref})` });
     bodegaInv = await DB.getBodegaInventory(userData.id);
     renderBodegaInventory(); closeModal('stock-in-modal'); Utils.toast('Stock received successfully!', 'success');
   } catch (err) { 
@@ -503,6 +662,7 @@ async function submitTransfer() {
   try {
     const branch = branches.find(b => b.id === bId);
     await DB.transferStockToBranch(activeTransferProductId, bId, userData.id, qty, branch.name);
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Stock Transfer', module: 'Bodega', details: `Shipped ${qty} units to ${branch.name}` });
     bodegaInv = await DB.getBodegaInventory(userData.id);
     renderBodegaInventory(); closeModal('transfer-modal'); Utils.toast(`Successfully shipped ${qty} units to ${branch.name}`, 'success');
   } catch (err) { console.error(err); Utils.toast(err.message, 'error'); }
@@ -617,6 +777,7 @@ async function toggleBranchStatus(e, branchId, currentStatus) {
   Utils.loading(true, `Updating branch...`);
   try {
     await DB.updateBranch(branchId, { isPaused: newStatus });
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Branch Status Changed', module: 'Branches', details: `Branch ${branchId} set to ${newStatus ? 'Paused' : 'Active'}` });
     branches = await DB.getBranches(userData.id);
     renderBranches();
     Utils.toast(`Branch ${verb}d successfully`, 'success');
@@ -634,6 +795,7 @@ async function deleteBranch(e, branchId, name) {
   Utils.loading(true, 'Deleting...');
   try {
     await DB.updateBranch(branchId, { isActive: false });
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Branch Deleted', module: 'Branches', details: name });
     branches = await DB.getBranches(userData.id);
     renderBranches();
     Utils.toast('Branch deleted', 'success');
@@ -685,6 +847,7 @@ async function submitAddUser() {
     const cred = await secondaryApp.auth().createUserWithEmailAndPassword(email, password);
     const uid = cred.user.uid; await secondaryApp.delete();
     await db.collection('users').doc(uid).set({ name, email, role: selectedNewUserRole, branchId: activeBranchId, superAdminId: userData.id, isActive: true });
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'User Created', module: 'Staff', details: `${name} (${email})` });
     
     // Reset and reload
     nameInput.value=''; emailInput.value=''; passwordInput.value='';
@@ -699,50 +862,70 @@ function pickRole(el) {
 }
 
 // ---- Global Stock History ----
-function renderGlobalHistory() {
+async function renderGlobalHistory(isLoadMore = false) {
   const tbody = document.getElementById('sh-table-body');
   if (!tbody) return;
   
-  const q = document.getElementById('sh-search')?.value.toLowerCase() || '';
-  const branchFilt = document.getElementById('sh-branch-filter')?.value || '';
-  const typeFilt = document.getElementById('sh-type-filter')?.value || '';
-  
-  let list = allMovements;
-  if (q) list = list.filter(m => (m.productName||'').toLowerCase().includes(q) || (m.productId||'').toLowerCase().includes(q));
-  if (branchFilt) list = list.filter(m => m.branchId === branchFilt);
-  
-  if (typeFilt === 'STOCK IN')  list = list.filter(m => m.type === 'IN' || m.type === 'RECEPTION');
-  if (typeFilt === 'STOCK OUT') list = list.filter(m => m.type === 'OUT' || m.type === 'TRANSFER');
-  
-  if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">No stock movements found.</td></tr>';
-    return;
+  if (!isLoadMore) {
+    lastMvDoc = null;
+    allMovements = [];
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">Loading history...</td></tr>';
   }
-  
-  tbody.innerHTML = list.map(m => {
-    const isStockIn = (m.type==='IN' || m.type==='RECEPTION');
-    const displayType = isStockIn ? 'STOCK IN' : 'STOCK OUT';
-    const badgeClass = isStockIn ? 'success' : 'danger';
+
+  Utils.loading(true, isLoadMore ? 'Loading more…' : 'Fetching history…');
+  try {
+    const { data: newItems, lastVisible } = await DB.getAllMovements(userData.id, 50, lastMvDoc);
+    allMovements = [...allMovements, ...newItems];
+    lastMvDoc = lastVisible;
+
+    const q = document.getElementById('sh-search')?.value.toLowerCase() || '';
+    const branchFilt = document.getElementById('sh-branch-filter')?.value || '';
+    const typeFilt = document.getElementById('sh-type-filter')?.value || '';
     
-    return `
-    <tr>
-      <td><span style="font-family:monospace;font-size:.72rem;color:var(--primary);font-weight:700;">#${(m.id||'').substring(0,8).toUpperCase()}</span></td>
-      <td style="font-size:.8rem;">${Utils.datetime(m.createdAt)}</td>
-      <td><span class="badge badge-${badgeClass}">${displayType}</span></td>
-      <td><div style="font-weight:600;font-size:.82rem;">${m.productName||'Unknown'}</div><div style="font-size:.65rem;color:var(--text-3);">ID: ${m.productId}</div></td>
-      <td style="font-weight:700;">${m.quantity}</td>
-      <td style="font-size:.8rem;">${m.branchId==='BODEGA' ? '<span class="badge badge-accent">BODEGA</span>' : (branches.find(b=>b.id===m.branchId)?.name || m.branchId)}</td>
-      <td style="font-size:.78rem;color:var(--text-2);">
-        ${m.type==='TRANSFER' ? `<i class="ri-arrow-right-line"></i> To: ${m.toName||m.to}` : (m.reference||m.reason||'—')}
-      </td>
-      <td style="font-size:.75rem;color:var(--text-3);">${m.adminName||'System'}</td>
-    </tr>`;
-  }).join('');
+    let list = isLoadMore ? newItems : allMovements;
+    if (q) list = list.filter(m => (m.productName||'').toLowerCase().includes(q) || (m.productId||'').toLowerCase().includes(q));
+    if (branchFilt) list = list.filter(m => m.branchId === branchFilt);
+    if (typeFilt === 'STOCK IN')  list = list.filter(m => m.type === 'IN' || m.type === 'RECEPTION');
+    if (typeFilt === 'STOCK OUT') list = list.filter(m => m.type === 'OUT' || m.type === 'TRANSFER');
+    
+    if (!allMovements.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-3);">No stock movements found.</td></tr>';
+      return;
+    }
+    
+    if (!isLoadMore) tbody.innerHTML = '';
+
+    const rows = list.map(m => {
+      const isStockIn = (m.type==='IN' || m.type==='RECEPTION');
+      const displayType = isStockIn ? 'STOCK IN' : 'STOCK OUT';
+      const badgeClass = isStockIn ? 'success' : 'danger';
+      
+      return `
+      <tr>
+        <td><span style="font-family:monospace;font-size:.72rem;color:var(--primary);font-weight:700;">#${(m.id||'').substring(0,8).toUpperCase()}</span></td>
+        <td style="font-size:.8rem;">${Utils.datetime(m.createdAt)}</td>
+        <td><span class="badge badge-${badgeClass}">${displayType}</span></td>
+        <td><div style="font-weight:600;font-size:.82rem;">${m.productName||'Unknown'}</div><div style="font-size:.65rem;color:var(--text-3);">ID: ${m.productId}</div></td>
+        <td style="font-weight:700;">${m.quantity}</td>
+        <td style="font-size:.8rem;">${m.branchId==='BODEGA' ? '<span class="badge badge-accent">BODEGA</span>' : (branches.find(b=>b.id===m.branchId)?.name || m.branchId)}</td>
+        <td style="font-size:.78rem;color:var(--text-2);">
+          ${m.type==='TRANSFER' ? `<i class="ri-arrow-right-line"></i> To: ${m.toName||m.to}` : (m.reference||m.reason||'—')}
+        </td>
+        <td style="font-size:.75rem;color:var(--text-3);">${m.adminName||'System'}</td>
+      </tr>`;
+    }).join('');
+
+    tbody.insertAdjacentHTML('beforeend', rows);
+    document.getElementById('sh-load-more').style.display = newItems.length === 50 ? 'table-footer-group' : 'none';
+
+  } catch (err) { console.error(err); }
+  finally { Utils.loading(false); }
 }
 
 async function addCategory() {
   const name = document.getElementById('new-category-name').value.trim(); if (!name) return;
   await DB.addCategory({ name, superAdminId: userData.id });
+  await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Category Created', module: 'Catalog', details: name });
   categories = await DB.getCategories(userData.id); document.getElementById('new-category-name').value = '';
   renderCategories(); populateSectionFilters(); Utils.toast('Category added', 'success');
 }
@@ -753,6 +936,7 @@ async function deleteCategory(id, name) {
   Utils.loading(true, 'Removing...');
   try {
     await DB.deleteCategory(id);
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Category Deleted', module: 'Catalog', details: name });
     categories = await DB.getCategories(userData.id);
     renderCategories(); populateSectionFilters(); Utils.toast('Category removed', 'success');
   } catch (err) { Utils.toast('Failed to delete', 'error'); }
@@ -805,6 +989,7 @@ async function renameCategory(id, oldName) {
      
      // 2. Update category itself
      await db.collection(APP.col.categories).doc(id).update({ name: cleanName });
+     await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Category Renamed', module: 'Catalog', details: `${oldName} -> ${cleanName}` });
      
      // 3. Reload everything
      allProducts = await DB.getProducts(userData.id);
@@ -895,6 +1080,7 @@ async function deleteUser(uid, name) {
   Utils.loading(true, 'Removing user...');
   try {
     await db.collection('users').doc(uid).delete();
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'User Deleted', module: 'Staff', details: `${name}` });
     allUsers = await DB.getUsers(userData.id);
     renderUsersTable();
     Utils.toast(`User "${name}" deleted successfully`, 'success');
@@ -1013,12 +1199,11 @@ async function submitBulkDispatch() {
 
   Utils.loading(true, `Displacing ${ids.length} items...`);
   try {
-    // Process each item (Looping is fine for small/medium sets, Batch would be better for massive sets)
     for (const pId of ids) {
       const qty = dispatchSelections[pId];
       await DB.transferStockToBranch(pId, bId, userData.id, qty, branch.name);
     }
-    
+    await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Bulk Dispatch', module: 'Bodega', details: `Shipped ${ids.length} types of items to ${branch.name}` });
     bodegaInv = await DB.getBodegaInventory(userData.id);
     renderBodegaInventory();
     closeModal('bulk-dispatch-modal');
@@ -1029,6 +1214,157 @@ async function submitBulkDispatch() {
   } finally {
     Utils.loading(false);
   }
+}
+
+// ---- Expenses ----
+async function renderExpensesTable(isLoadMore = false) {
+  const tbody = document.getElementById('expenses-table-body');
+  if (!tbody) return;
+
+  if (!isLoadMore) {
+    lastExpDoc = null;
+    expenses = [];
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Loading…</td></tr>';
+  }
+
+  const startStr = document.getElementById('exp-date-start').value;
+  const endStr   = document.getElementById('exp-date-end').value;
+  const start = startStr ? new Date(startStr) : null;
+  const end   = endStr   ? new Date(endStr + ' 23:59:59') : null;
+
+  Utils.loading(true, isLoadMore ? 'Loading more…' : 'Fetching expenses…');
+  try {
+    const { data: newItems, lastVisible } = await DB.getExpenses(userData.id, start, end, 50, lastExpDoc);
+    expenses = [...expenses, ...newItems];
+    lastExpDoc = lastVisible;
+
+    if (!expenses.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No expense logs found</td></tr>';
+      document.getElementById('exp-stat-total').textContent = '₱0.00';
+      document.getElementById('exp-stat-count').textContent = '0';
+      return;
+    }
+    
+    if (!isLoadMore) tbody.innerHTML = '';
+    
+    const displayList = isLoadMore ? newItems : expenses;
+    const rows = displayList.map(e => `
+      <tr>
+        <td>${Utils.date(e.date)}</td>
+        <td><span class="badge badge-info">${e.category}</span></td>
+        <td style="font-size:.85rem;">${e.description || '-'}</td>
+        <td style="font-size:.85rem;">${e.branchName || 'Global'}</td>
+        <td style="font-weight:700;color:var(--danger);">${Utils.fmt(e.amount)}</td>
+      </tr>`).join('');
+
+    tbody.insertAdjacentHTML('beforeend', rows);
+    
+    // Update stats on entire collection
+    const total = expenses.reduce((s, e) => s + (e.amount || 0), 0);
+    document.getElementById('exp-stat-total').textContent = Utils.fmt(total);
+    document.getElementById('exp-stat-count').textContent = expenses.length;
+    
+    document.getElementById('exp-load-more').style.display = newItems.length === 50 ? 'table-footer-group' : 'none';
+
+  } catch (err) { console.error(err); }
+  finally { Utils.loading(false); }
+}
+
+function openExpenseModal() {
+  document.getElementById('ex-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('ex-category').value = 'Other';
+  document.getElementById('ex-desc').value = '';
+  document.getElementById('ex-amount').value = '';
+  document.getElementById('ex-branch').value = '';
+  openModal('expense-modal');
+}
+
+async function saveExpense() {
+    const date = document.getElementById('ex-date').value;
+    const amount = parseFloat(document.getElementById('ex-amount').value);
+    const category = document.getElementById('ex-category').value;
+    if (!date || isNaN(amount)) { Utils.toast('Date and Amount are required', 'warning'); return; }
+
+    const branchId = document.getElementById('ex-branch').value;
+    const b = branches.find(x => x.id === branchId);
+
+    Utils.loading(true, 'Recording expense...');
+    try {
+        await DB.addExpense({
+            date, category, amount, 
+            description: document.getElementById('ex-desc').value,
+            branchId, branchName: b ? b.name : 'Global',
+            superAdminId: userData.id
+        });
+        expenses = await DB.getExpenses(userData.id);
+        renderExpensesTable();
+        closeModal('expense-modal');
+        Utils.toast('Expense recorded', 'success');
+        loadDashboard(); // Refresh main card
+    } catch(err) {
+        Utils.toast('Failed to save', 'error');
+    } finally { Utils.loading(false); }
+}
+
+async function deleteExpense(id) {
+    if (!await Utils.confirm('Delete this expense entry?')) return;
+    Utils.loading(true, 'Deleting...');
+    try {
+        await DB.deleteExpense(id);
+        const exp = expenses.find(e => e.id === id);
+        await DB.logAction({ superAdminId: userData.id, actor: userData.name, action: 'Expense Deleted', module: 'Finances', details: `${Utils.fmt(exp?.amount||0)} (${exp?.category}) - ${exp?.description}` });
+        expenses = expenses.filter(e => e.id !== id);
+        renderExpensesTable();
+        Utils.toast('Deleted', 'info');
+        loadDashboard();
+    } catch(err) { Utils.toast('Delete failed', 'error'); }
+    finally { Utils.loading(false); }
+}
+
+// ---- Audit Logs ----
+async function renderAuditTable(isLoadMore = false) {
+  const tbody = document.getElementById('audit-table-body');
+  if (!tbody) return;
+
+  if (!isLoadMore) {
+    lastAuditDoc = null;
+    auditLogs = [];
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">Loading logs...</td></tr>';
+  }
+
+  const startStr = document.getElementById('audit-date-start').value;
+  const endStr   = document.getElementById('audit-date-end').value;
+  const start = startStr ? new Date(startStr) : null;
+  const end   = endStr   ? new Date(endStr + ' 23:59:59') : null;
+
+  Utils.loading(true, isLoadMore ? 'Loading more…' : 'Fetching audit logs…');
+  try {
+    const { data: newLogs, lastVisible } = await DB.getAuditLogs(userData.id, start, end, 50, lastAuditDoc);
+    auditLogs = [...auditLogs, ...newLogs];
+    lastAuditDoc = lastVisible;
+
+    if (!auditLogs.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-3);">No audit logs found</td></tr>';
+      return;
+    }
+    
+    if (!isLoadMore) tbody.innerHTML = '';
+    
+    const displayList = isLoadMore ? newLogs : auditLogs;
+    const rows = displayList.map(a => `
+      <tr>
+        <td style="font-family:monospace;font-size:.75rem;">${Utils.datetime(a.timestamp)}</td>
+        <td><span class="badge badge-primary">${a.action}</span></td>
+        <td style="font-weight:600;font-size:.85rem;">${a.actor || 'System'}</td>
+        <td><span class="badge badge-ghost">${a.module || '—'}</span></td>
+        <td style="font-size:.8rem;color:var(--text-3);max-width:300px;white-space:normal;line-height:1.4;">${a.details || '-'}</td>
+      </tr>`).join('');
+
+    tbody.insertAdjacentHTML('beforeend', rows);
+    document.getElementById('audit-load-more').style.display = newLogs.length === 50 ? 'table-footer-group' : 'none';
+
+  } catch (err) { console.error(err); }
+  finally { Utils.loading(false); }
 }
 
 init();
